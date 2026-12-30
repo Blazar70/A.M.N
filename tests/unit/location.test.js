@@ -1,4 +1,4 @@
-import { isSafeLocation } from "../../routes/scanning.js";
+import { isSafeLocation } from "../../lib/scan/probe.js";
 
 const sender = "192.168.1.5";
 

@@ -680,115 +680,13 @@
   </div>
 
   <script src="/app.js"></script>
+  <script src="/guides.js"></script>
   <script>
-    // ── Per-finding step guides ────────────────────────────────────────────
-    const SCAN_GUIDES = {
-      EXPOSED_RTSP: {
-        icon:"📷", name: "Check Camera Stream Access",
-        what: "A port commonly used by video streams responded. Check whether your camera requires a password for streaming.",
-        steps:[
-          {icon:"📱",title:"Open your camera's app",body:"Find the app that came with your camera (e.g., DMSS for Dahua). Open it on your phone."},
-          {icon:"⚙️",title:"Go to Security Settings",body:"Tap the camera name → Settings → Security or Stream Settings."},
-          {icon:"🔒",title:"Turn on stream password protection",body:"Find 'RTSP Authentication' or 'Require Password for Live View' and switch it ON."},
-          {icon:"🔑",title:"Set a strong password",body:"Use at least 8 characters — mix letters, numbers, and symbols. Avoid 'admin' or '1234'."},
-          {icon:"💾",title:"Save and restart",body:"Save changes. The camera may restart. The stream should now ask for a password."},
-        ]
-      },
-      CAMERA_STREAM_RISK: {
-        icon:"🚨", name:"Camera Video May Be Viewable Without a Password",
-        what:"Your camera's live video might be accessible to others on your network or even the internet without any login.",
-        steps:[
-          {icon:"📱",title:"Open your camera's app",body:"Open the app that came with your camera (e.g., DMSS, Reolink)."},
-          {icon:"⚙️",title:"Find Security or Privacy settings",body:"Tap the camera → Settings → Security or Remote Access."},
-          {icon:"🔒",title:"Enable password protection for the stream",body:"Find 'RTSP Authentication' or 'Require Password for Live View' and turn it ON."},
-          {icon:"🛡️",title:"Check your router isn't forwarding the camera port",body:"Make sure ports 554 or 8554 are not forwarded to this camera in your router settings."},
-          {icon:"☁️",title:"Disable any public stream option",body:"If you see 'Public Stream' or 'RTSP to Internet', disable it immediately."},
-        ]
-      },
-      EXPOSED_MQTT: {
-        icon:"📡", name: "Check MQTT Access",
-        what: "Port 1883 responded. If the device runs an MQTT broker, check who can read and send messages.",
-        steps:[
-          {icon:"📱",title:"Open the device's app",body:"Open the app that controls this device (e.g., Tuya Smart or Smart Life)."},
-          {icon:"🏠",title:"Confirm it's on your home Wi-Fi",body:"Check the device is connected to your home network only — not a guest or unknown network."},
-          {icon:"🔒",title:"Enable two-step login in the app",body:"In app settings → Security, turn on two-step verification (2FA) for your account."},
-          {icon:"🔄",title:"Update the device firmware",body:"In device settings, look for 'Firmware Update' and install any available updates."},
-          {icon:"🛡️",title:"Keep MQTT off the internet",body:"In your router, make sure port 1883 is NOT forwarded to this device."},
-        ]
-      },
-      EXPOSED_ONVIF: {
-        icon:"🎥", name: "Check Camera Controls",
-        what: "A possible camera management port responded. If the device uses ONVIF, check its access settings.",
-        steps:[
-          {icon:"🌐",title:"Open the camera's settings in a browser",body:"Type the camera's IP address into a browser on your home network. A login page should appear."},
-          {icon:"🔑",title:"Log in",body:"Enter your admin username and password. Check the label on the device if you've never set one."},
-          {icon:"👤",title:"Set an ONVIF password",body:"Go to Setup → Network → ONVIF. Add a user with a strong password. Turn off anonymous access."},
-          {icon:"🚫",title:"Disable remote access if not needed",body:"Turn off 'Remote Management' or 'WAN Access' if you only use the camera at home."},
-          {icon:"💾",title:"Save changes",body:"Click Save. Log out and back in to confirm everything works."},
-        ]
-      },
-      WEB_ADMIN_EXPOSED: {
-        icon:"🌐", name: "Check Web Management Access",
-        what: "A web port responded. If the device has an admin page, check its password and access settings.",
-        steps:[
-          {icon:"🌐",title:"Open the settings page",body:"Type the device's IP address into a browser. A login screen should appear."},
-          {icon:"🔑",title:"Log in and change the password",body:"Use your administrator account. Go to Settings → User Management and change the password."},
-          {icon:"🔒",title:"Use a strong password",body:"At least 12 characters with a mix of letters, numbers and symbols."},
-          {icon:"🚫",title:"Turn off remote access",body:"Look for 'Remote Management' or 'WAN Access' and turn it off if you don't need it from outside your home."},
-          {icon:"💾",title:"Save and verify",body:"Save changes. Log out, then log back in with the new password to confirm."},
-        ]
-      },
-      LOGIN_INTERFACE_PRESENT: {
-        icon:"🔐", name: "Review Login Settings",
-        what: "A common login path responded. Check the device settings to see whether a default password is still in use.",
-        steps:[
-          {icon:"🌐",title:"Open the device's login page",body:"Type the device's IP address into a browser. You'll see a login screen."},
-          {icon:"🔑",title: "Check the account settings", body: "Sign in with your own credentials and check whether the factory password was changed."},
-          {icon:"🔒",title:"Change the password immediately",body:"Go to Settings → User Management. Set a strong, unique password (12+ characters)."},
-          {icon:"📝",title:"Write it down somewhere safe",body:"Store the new password in a secure place — a locked drawer or a password manager app."},
-          {icon:"✅",title:"Log out and test",body:"Log out and log back in with the new password to confirm it works."},
-        ]
-      },
-      FIRMWARE_NOT_IDENTIFIED: {
-        icon:"❓", name:"Device Software Version Could Not Be Read",
-        what:"A.M.N could not detect which software version this device is running. Without knowing this, it can't check if an update is needed.",
-        steps:[
-          {icon:"🏷️",title:"Find the model name",body:"Check the label on the back or bottom of the device. Write down the model number and manufacturer."},
-          {icon:"🌐",title:"Visit the manufacturer's website",body:"Search for your model on the official website. Look for a Support or Downloads section."},
-          {icon:"⬇️",title:"Check if there's a newer version",body:"Compare the version on the website with the one in your device's settings. Install any update available."},
-          {icon:"📱",title:"Update through the app or device settings",body:"Most updates are done through the device's app — look for 'Firmware Update' in settings."},
-          {icon:"✅",title:"Confirm the update",body:"After updating, check the firmware version in settings to confirm it was applied."},
-        ]
-      },
-      FIRMWARE_IDENTIFIED: {
-        icon:"ℹ️", name:"Device Software Version Was Detected",
-        what:"A.M.N was able to read this device's software version. Check the SW Health indicator above to see if an update is needed.",
-        steps:[
-          {icon:"📊",title:"Check the SW Health indicator",body:"Look at the SW Health field on this card. 'Current' means you're good. 'Outdated' means an update is needed."},
-          {icon:"📱",title:"Open the device's app or settings",body:"Open the app or type the device IP in a browser to access settings."},
-          {icon:"🔄",title:"Check for firmware updates",body:"Look for 'Firmware Update' or 'Software Update' and install any available updates."},
-          {icon:"✅",title:"Run a new scan to confirm",body:"After updating, run a new scan. Compare the detected version with the manufacturer’s recommendation. Without a baseline, the status stays unknown."},
-        ]
-      },
-    };
-
-    const DEFAULT_SCAN_GUIDE = {
-      icon:"⚠️", name:"Security Issue Detected",
-      what:"A potential security issue was found on this device. Follow the steps below.",
-      steps:[
-        {icon:"🔍",title:"Read the issue description",body:"Review what was found in the scan result above."},
-        {icon:"📱",title:"Open the device's app or settings",body:"Access the device through its app or by typing its IP in a browser."},
-        {icon:"🔒",title:"Review security settings",body:"Look for password, remote access, and firmware update options."},
-        {icon:"🔄",title:"Update firmware",body:"Look for 'Firmware Update' and install any available updates."},
-        {icon:"✅",title:"Run a new scan",body:"After making changes, run a new scan to confirm the issue is resolved."},
-      ]
-    };
-
     // ── Guide modal state ──────────────────────────────────────────────────
     let fgStep = 0, fgSteps = [];
 
     function openFindingGuide(vulnId) {
-      const guide = Object.hasOwn(SCAN_GUIDES, vulnId) ? SCAN_GUIDES[vulnId] : DEFAULT_SCAN_GUIDE;
+      const guide = Object.hasOwn(GUIDES, vulnId) ? GUIDES[vulnId] : DEFAULT_GUIDE;
       fgSteps = guide.steps;
       fgStep  = 0;
       document.getElementById("fgIcon").textContent  = guide.icon;

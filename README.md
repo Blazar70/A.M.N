@@ -22,7 +22,7 @@ The screenshots show the simulated lab, not a real network.
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 22.12 or newer.
+You need [Node.js](https://nodejs.org) 22.13 or newer.
 
 ```sh
 git clone https://github.com/Blazar70/A.M.N.git
@@ -85,7 +85,7 @@ flowchart LR
 
 ## Built with
 
-Node.js, Express, Prisma, SQLite, and plain HTML, CSS and JavaScript. Tested with Jest, Supertest and Playwright.
+Node.js with built-in SQLite, Express, and plain HTML, CSS and JavaScript. Tested with Jest, Supertest and Playwright.
 
 ```sh
 npm run test:unit         # scoring, link safety, report numbers

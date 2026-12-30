@@ -1,4 +1,5 @@
-import { parseArpTable, SIM_DEVICES } from "../../routes/scanning.js";
+import { parseArpTable } from "../../lib/scan/discovery.js";
+import { SIM_DEVICES } from "../../lib/scan/lab.js";
 
 test("all simulated IPs stay in TEST-NET-1", () => {
   expect(SIM_DEVICES.map(d => d.ip)).toEqual([

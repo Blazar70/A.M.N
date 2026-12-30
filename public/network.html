@@ -77,8 +77,6 @@
       font-size:.7rem; font-weight:700; letter-spacing:.4px; padding:2px 8px;
       border-radius:20px; text-transform:uppercase; flex-shrink:0;
     }
-    .nbadge-active  { background:rgba(35,197,94,.12);  color:#23c55e; border:1px solid rgba(35,197,94,.3); }
-    .nbadge-offline { background:rgba(239,68,68,.10);  color:#ef4444; border:1px solid rgba(239,68,68,.3); }
     .nbadge-count   { background:rgba(255,255,255,.07); color:var(--muted); border:1px solid var(--stroke); }
 
     /* ── Device rows inside a group ── */
@@ -213,7 +211,7 @@
         <div class="filters-bar">
           <div class="search-wrap">
             <span class="icon">⌕</span>
-            <input id="ndSearch" type="text" placeholder="Search devices or networks…" />
+            <input id="ndSearch" type="text" placeholder="Search devices…" />
           </div>
           <select id="riskFilter">
             <option value="">All Risk</option>
@@ -309,8 +307,7 @@
 
   <script src="/app.js"></script>
   <script>
-    let allDevices  = [];
-    let allNetworks = [];
+    let allDevices = [];
 
     // ── Helpers ─────────────────────────────────────────────────────────────
     function norm(v) { return (v||"").toString().toLowerCase().trim(); }
@@ -391,35 +388,24 @@
         </div>`;
     }
 
-    function buildGroup(network, devices, open) {
-      const isUncat = !network;
-      const name    = isUncat ? "Uncategorised Devices" : (network.name || network.gatewayIp);
-      const ssid    = network?.ssid ? `SSID: ${network.ssid} · ` : "";
-      const gw      = network?.gatewayIp ? `Gateway: ${network.gatewayIp} · ` : "";
-      const status  = network?.status || "Unknown";
-      const badgeCls = norm(status) === "active" ? "nbadge-active" : "nbadge-offline";
-      const icon    = isUncat ? "❓" : "📡";
+    function buildGroup(subnet, devices, open) {
       const openCls = open ? "open" : "";
 
       return `
         <div class="net-group" data-group>
           <button class="net-folder" onclick="toggleGroup(this)">
             <span class="fold-chevron ${openCls}">▶</span>
-            <div class="net-folder-icon">${icon}</div>
+            <div class="net-folder-icon">📡</div>
             <div class="net-folder-info">
-              <div class="net-folder-name">${escapeHtml(name)}</div>
-              <div class="net-folder-meta">${escapeHtml(ssid)}${escapeHtml(gw)}${devices.length} device${devices.length !== 1 ? "s" : ""}</div>
+              <div class="net-folder-name">Subnet ${escapeHtml(subnet)}.x</div>
+              <div class="net-folder-meta">${devices.length} device${devices.length !== 1 ? "s" : ""}</div>
             </div>
             <div class="net-folder-badges">
-              ${network?.status ? `<span class="nbadge ${badgeCls}">${escapeHtml(status)}</span>` : ""}
               <span class="nbadge nbadge-count">${devices.length}</span>
             </div>
           </button>
           <div class="net-devices ${openCls}">
-            ${devices.length
-              ? devices.map(buildDeviceRow).join("")
-              : `<div style="padding:16px 52px;color:var(--muted);font-size:.85rem;">No devices found on this network.</div>`
-            }
+            ${devices.map(buildDeviceRow).join("")}
           </div>
         </div>`;
     }
@@ -429,19 +415,11 @@
       const risk   = document.getElementById("riskFilter").value;
       const status = document.getElementById("statusFilter").value;
 
-      // Build subnet → network map
-      const netMap = new Map();
-      for (const net of allNetworks) {
-        const sn = getSubnet(net.gatewayIp);
-        if (sn) netMap.set(sn, net);
-      }
-
       // Filter devices
       const filtered = allDevices.filter(d => {
         if (q) {
           const sn = getSubnet(d.ip);
-          const net = netMap.get(sn);
-          const hay = [d.label, d.ip, d.mac, getManufacturer(d), net?.name, net?.ssid, net?.gatewayIp, "Subnet " + sn + ".x"].join(" ").toLowerCase();
+          const hay = [d.label, d.ip, d.mac, getManufacturer(d), "Subnet " + sn + ".x"].join(" ").toLowerCase();
           if (!hay.includes(q)) return false;
         }
         if (risk   && getRisk(d) !== risk) return false;
@@ -449,21 +427,12 @@
         return true;
       });
 
-      // Step 1 — seed groups from registered networks (keyed by subnet)
       const groups = new Map();
-      for (const [sn, net] of netMap) groups.set(sn, { network: net, devices: [] });
-
-      // Step 2 — assign each device to the matching registered network,
-      // OR auto-create a subnet group so nothing falls into "Uncategorised"
       for (const dev of filtered) {
         const sn = getSubnet(dev.ip);
         if (!sn) continue; // skip devices with no parseable IP
-        if (groups.has(sn)) {
-          groups.get(sn).devices.push(dev);
-        } else {
-          // No gateway was recorded. Show only the observed subnet.
-          groups.set(sn, { network: { name: "Subnet " + sn + ".x" }, devices: [dev] });
-        }
+        if (!groups.has(sn)) groups.set(sn, []);
+        groups.get(sn).push(dev);
       }
 
       // Collect open state so toggling survives re-render
@@ -474,10 +443,9 @@
 
       let html = "";
       let idx = 0;
-      for (const { network, devices } of groups.values()) {
-        if (!devices.length) continue; // skip empty registered-network groups
+      for (const [subnet, devices] of groups) {
         const open = idx in openStates ? openStates[idx] : true;
-        html += buildGroup(network, devices, open);
+        html += buildGroup(subnet, devices, open);
         idx++;
       }
 
@@ -670,13 +638,9 @@
     // ── Load ──────────────────────────────────────────────────────────────────
     async function loadData() {
       try {
-        const [devRes, netRes] = await Promise.all([
-          fetch("/api/devices"),
-          fetch("/api/networks"),
-        ]);
-        if (!devRes.ok || !netRes.ok) throw new Error("Inventory unavailable");
+        const devRes = await fetch("/api/devices");
+        if (!devRes.ok) throw new Error("Inventory unavailable");
         allDevices = await devRes.json();
-        allNetworks = await netRes.json();
       } catch (e) {
         console.error("Load error:", e);
         document.getElementById("groupsContainer").textContent = "Could not load inventory. Reload the page to try again.";

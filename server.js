@@ -9,12 +9,10 @@
 import { projectRoot as root } from "./lib/env.js"; // first: loads .env
 import path from "path";
 import express from "express";
-import prisma from "./lib/prisma.js";
 import { seedFirmwareBaselines } from "./lib/firmwareBaselines.js";
 import { localHostOnly, sameOriginOnly } from "./middleware/localOnly.js";
 import scanningRoutes from "./routes/scanning.js";
 import devicesRoutes from "./routes/devices.js";
-import networkRoutes from "./routes/networks.js";
 import alertRoutes from "./routes/alerts.js";
 import reportRoutes from "./routes/reports.js";
 
@@ -44,13 +42,11 @@ app.use((_req, res, next) => {
 });
 
 // ── API ─────────────────────────────────────────────────────────────────────
-await prisma.$connect();
-await seedFirmwareBaselines();
+seedFirmwareBaselines();
 
 app.use("/api", sameOriginOnly, express.json({ limit: "100kb" }));
 app.use("/api/scanning", scanningRoutes);
 app.use(devicesRoutes);
-app.use(networkRoutes);
 app.use(alertRoutes);
 app.use(reportRoutes);
 app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));

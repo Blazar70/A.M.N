@@ -5,18 +5,16 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.13"
   },
   "scripts": {
-    "postinstall": "prisma generate",
-    "prestart": "node scripts/setup-db.mjs",
-    "start": "node server.js",
+    "start": "node --disable-warning=ExperimentalWarning server.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:unit": "node --experimental-vm-modules node_modules/jest/bin/jest.js tests/unit",
     "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js tests/integration",
     "test:system": "playwright test",
     "lint": "node scripts/check-syntax.mjs",
-    "verify": "npx prisma validate && npm run lint && npm test && npx prisma generate"
+    "verify": "npm run lint && npm test"
   },
   "jest": {
     "testEnvironment": "node",
@@ -30,21 +28,14 @@
     ]
   },
   "dependencies": {
-    "@prisma/adapter-better-sqlite3": "^7.10.1",
-    "@prisma/client": "^7.10.1",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
-    "ping": "^1.0.0",
-    "prisma": "^7.10.1"
+    "ping": "^1.0.0"
   },
   "devDependencies": {
     "@jest/globals": "^30.3.0",
     "@playwright/test": "^1.59.1",
     "jest": "^30.3.0",
     "supertest": "^7.2.2"
-  },
-  "overrides": {
-    "mysql2": "^3.24.7",
-    "effect": "^3.22.1"
   }
 }

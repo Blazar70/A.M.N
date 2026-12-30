@@ -1,55 +1,26 @@
-/**
- * models/FirmwareBaseline.js — Prisma Adapter for Firmware Baselines
- *
- * Prisma adapter for firmware baselines.
- * Exposes an adapter API so that routes/scanning.js requires zero changes.
- *
- * Adapter shims:
- *   - findOne({ vendor, model }).lean() → prisma.firmwareBaseline.findFirst + lean() no-op
- *   - findOneAndUpdate({ vendor, model }, data, { upsert }) → prisma.firmwareBaseline.upsert
- *     (used in the commented-out seedBaselines() in server.js)
- */
+import { db, newRecord, nextUpdate, readRow, transaction } from "../lib/db.js";
 
-import prisma from "../lib/prisma.js";
+function lookup(vendor, model) {
+  return readRow(db.prepare("SELECT * FROM firmware_baselines WHERE vendor = ? AND model = ?")
+    .get(vendor, model));
+}
 
-const FirmwareBaseline = {
-  /**
-   * findOne(filter) — Find a baseline by vendor + model.
-   * Returns a thenable with a .lean() no-op (Prisma always returns plain objects).
-   *
-   * Usage (from scanning.js):
-   *   const baseline = await FirmwareBaseline.findOne({ vendor, model }).lean();
-   */
-  findOne(filter) {
-    const promise = prisma.firmwareBaseline.findFirst({
-      where: { vendor: filter.vendor, model: filter.model },
-    });
-    return {
-      lean()               { return promise; },
-      then(resolve, reject) { return promise.then(resolve, reject); },
-      catch(reject)         { return promise.catch(reject); },
-    };
-  },
-
-  /**
-   * findOneAndUpdate(filter, data, options)
-   * Upserts a firmware baseline record keyed by the unique (vendor, model) pair.
-   * Used by the seedBaselines() function in server.js.
-   */
-  async findOneAndUpdate(filter, data, options = {}) {
-    const { vendor, model, ...rest } = { ...filter, ...data };
-    if (options.upsert) {
-      return prisma.firmwareBaseline.upsert({
-        where:  { vendor_model: { vendor, model } },
-        update: rest,
-        create: { vendor, model, ...rest },
-      });
+function upsert(data) {
+  return transaction(() => {
+    const previous = lookup(data.vendor, data.model);
+    const { vendor, model, deviceType = "Unknown", minSafeFirmware, latestFirmware = null,
+      notes = "" } = { ...previous, ...data };
+    if (previous) {
+      return readRow(db.prepare(`UPDATE firmware_baselines SET deviceType = ?, minSafeFirmware = ?,
+        latestFirmware = ?, notes = ?, updatedAt = ${nextUpdate} WHERE id = ? RETURNING *`)
+        .get(deviceType, minSafeFirmware, latestFirmware, notes, previous.id));
     }
-    return prisma.firmwareBaseline.update({
-      where: { vendor_model: { vendor, model } },
-      data:  rest,
-    });
-  },
-};
+    const { id, now } = newRecord();
+    return readRow(db.prepare(`INSERT INTO firmware_baselines
+      (id, vendor, model, deviceType, minSafeFirmware, latestFirmware, notes, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+      .get(id, vendor, model, deviceType, minSafeFirmware, latestFirmware, notes, now, now));
+  });
+}
 
-export default FirmwareBaseline;
+export default { lookup, upsert };

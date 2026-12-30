@@ -1,51 +1,28 @@
-/**
- * models/Alert.js — Prisma Adapter for Alerts
- *
- * Provides a simple interface for creating and querying alert records.
- * Used by routes/alerts.js (CRUD) and routes/scanning.js (auto-creation).
- */
+import { db, newRecord, nextUpdate, readRow, requireRow } from "../lib/db.js";
 
-import prisma from "../lib/prisma.js";
+// The scanner handles failures for each alert independently with .catch().
+async function create({ title, message, severity = "Info", type = "System",
+  status = "New", device = "System", ip = "—", timestamp }) {
+  const { id, now } = newRecord();
+  return readRow(db.prepare(`INSERT INTO alerts
+    (id, title, message, severity, type, status, device, ip, timestamp, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+    .get(id, title, message, severity, type, status, device, ip,
+      timestamp === undefined ? now : new Date(timestamp).toISOString(), now, now));
+}
 
-const Alert = {
-  /** Create a new alert record. */
-  async create(data) {
-    return prisma.alert.create({ data });
-  },
+async function existsWithTitleAndIp(title, ip) {
+  return Boolean(db.prepare("SELECT 1 FROM alerts WHERE title = ? AND ip = ?").get(title, ip));
+}
 
-  /**
-   * find() — Chainable thenable builder.
-   * Usage: await Alert.find().sort({ timestamp: -1 })
-   */
-  find() {
-    let _orderBy = [];
-    const builder = {
-      sort(sortObj) {
-        _orderBy = Object.entries(sortObj).map(([k, v]) => ({
-          [k]: v === -1 ? "desc" : "asc",
-        }));
-        return builder;
-      },
-      then(resolve, reject) {
-        return prisma.alert
-          .findMany({ orderBy: _orderBy.length ? _orderBy : undefined })
-          .then(resolve, reject);
-      },
-      catch(reject) { return this.then(undefined, reject); },
-    };
-    return builder;
-  },
+function list() {
+  return db.prepare("SELECT * FROM alerts ORDER BY julianday(timestamp) DESC").all().map(row => readRow(row));
+}
 
-  /** Update the status of a single alert by ID. */
-  async findByIdAndUpdate(id, data) {
-    return prisma.alert.update({ where: { id }, data });
-  },
+function setStatus(id, status) {
+  const row = db.prepare(`UPDATE alerts SET status = ?, updatedAt = ${nextUpdate}
+    WHERE id = ? RETURNING *`).get(status, id);
+  return readRow(requireRow(row));
+}
 
-  /** Returns true if an alert with the given title and ip already exists. */
-  async existsWithTitleAndIp(title, ip) {
-    const found = await prisma.alert.findFirst({ where: { title, ip } });
-    return Boolean(found);
-  },
-};
-
-export default Alert;
+export default { create, existsWithTitleAndIp, list, setStatus };

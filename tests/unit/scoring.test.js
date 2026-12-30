@@ -1,5 +1,5 @@
-import { calculateWeightedPoints, mapScoreToColor, inferTypeAndProfile }
-  from "../../routes/scanning.js";
+import { calculateWeightedPoints, mapScoreToColor } from "../../lib/scan/risk.js";
+import { inferTypeAndProfile } from "../../lib/scan/identify.js";
 
 // ── calculateWeightedPoints ──────────────────────────────────────────────────
 

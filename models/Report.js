@@ -1,52 +1,25 @@
-/**
- * models/Report.js — Prisma Adapter for Reports
- *
- * Provides create and query methods for scan report records.
- * Used by routes/reports.js.
- */
+import { db, newRecord, readRow, transaction } from "../lib/db.js";
 
-import prisma from "../lib/prisma.js";
+function reportRow(row) {
+  return readRow(row, ["findings"]);
+}
 
-const Report = {
-  /** Create a new report record. */
-  async create(data) {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await prisma.$transaction(async (tx) => {
-          const { _max } = await tx.report.aggregate({ _max: { reportNumber: true } });
-          return tx.report.create({
-            data: { ...data, reportNumber: (_max.reportNumber ?? 0) + 1 },
-          });
-        });
-      } catch (err) {
-        // Another writer may have claimed this number. Re-read the max on retry.
-        if (err.code !== "P2002" || attempt >= 2) throw err;
-      }
-    }
-  },
+function create({ title, type = "Full Scan", status = "Completed", generatedAt,
+  devicesScanned = 0, duration = "—", totalFindings = 0, findings = [] }) {
+  return transaction(() => {
+    const { id, now } = newRecord();
+    const { number } = db.prepare("SELECT coalesce(max(reportNumber), 0) + 1 AS number FROM reports").get();
+    return reportRow(db.prepare(`INSERT INTO reports
+      (id, reportNumber, title, type, status, generatedAt, devicesScanned, duration,
+       totalFindings, findings, createdAt, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+      .get(id, number, title, type, status, generatedAt === undefined ? now : new Date(generatedAt).toISOString(),
+        devicesScanned, duration, totalFindings, JSON.stringify(findings), now, now));
+  });
+}
 
-  /**
-   * find() — Chainable thenable builder.
-   * Usage: await Report.find().sort({ generatedAt: -1 })
-   */
-  find() {
-    let _orderBy = [];
-    const builder = {
-      sort(sortObj) {
-        _orderBy = Object.entries(sortObj).map(([k, v]) => ({
-          [k]: v === -1 ? "desc" : "asc",
-        }));
-        return builder;
-      },
-      then(resolve, reject) {
-        return prisma.report
-          .findMany({ orderBy: _orderBy.length ? _orderBy : undefined })
-          .then(resolve, reject);
-      },
-      catch(reject) { return this.then(undefined, reject); },
-    };
-    return builder;
-  },
-};
+function list() {
+  return db.prepare("SELECT * FROM reports ORDER BY julianday(generatedAt) DESC").all().map(reportRow);
+}
 
-export default Report;
+export default { create, list };

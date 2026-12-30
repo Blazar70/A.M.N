@@ -18,7 +18,7 @@ const router = express.Router();
  */
 router.get("/api/alerts", async (req, res) => {
   try {
-    const alerts = await Alert.find().sort({ timestamp: -1 });
+    const alerts = Alert.list();
     res.json(alerts);
   } catch (err) {
     console.error("Alerts fetch error:", err);
@@ -38,7 +38,7 @@ router.patch("/api/alerts/:id", async (req, res) => {
     if (!allowed.includes(status)) {
       return res.status(400).json({ error: "Invalid status value" });
     }
-    const updated = await Alert.findByIdAndUpdate(req.params.id, { status });
+    const updated = Alert.setStatus(req.params.id, status);
     res.json(updated);
   } catch (err) {
     console.error("Alert update error:", err);

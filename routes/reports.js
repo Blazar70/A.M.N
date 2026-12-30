@@ -9,7 +9,7 @@
 
 import express from "express";
 import Report from "../models/Report.js";
-import prisma from "../lib/prisma.js";
+import Device from "../models/Device.js";
 
 const router = express.Router();
 
@@ -19,7 +19,7 @@ const router = express.Router();
  */
 router.get("/api/reports", async (req, res) => {
   try {
-    const reports = await Report.find().sort({ generatedAt: -1 });
+    const reports = Report.list();
     res.json(reports);
   } catch (err) {
     console.error("Reports fetch error:", err);
@@ -39,7 +39,7 @@ router.post("/api/reports/generate", async (req, res) => {
     const start = Date.now();
 
     // Fetch all devices to aggregate vulnerability findings
-    const devices = await prisma.device.findMany();
+    const devices = Device.list();
     const devicesScanned = devices.length;
 
     // Flatten all vulnerability findings across all devices
@@ -66,7 +66,7 @@ router.post("/api/reports/generate", async (req, res) => {
       ? `${durationMs}ms`
       : `${Math.floor(durationMs / 1000)}s`;
 
-    const report = await Report.create({
+    const report = Report.create({
       title:         "On-Demand Security Report",
       type:          "Inventory Summary",
       status:        "Completed",

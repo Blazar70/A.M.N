@@ -1,28 +1,23 @@
 import request from "supertest";
 import { app } from "../../server.js";
-import prisma from "../../lib/prisma.js";
+import { db } from "../../lib/db.js";
 import Device from "../../models/Device.js";
 
 const SELF = "localhost:3000";
 const call = (method, url, headers = {}) => request(app)[method](url).set({ Host: SELF, ...headers });
 
-afterAll(() => prisma.$disconnect());
+afterAll(() => db.close());
 
 const API = [
   ["get", "/api/devices"],
   ["patch", "/api/devices/x"],
   ["patch", "/api/devices/x/findings/y"],
   ["delete", "/api/devices/x"],
-  ["get", "/api/networks"],
   ["get", "/api/alerts"],
   ["patch", "/api/alerts/x"],
   ["get", "/api/reports"],
   ["post", "/api/reports/generate"],
   ["post", "/api/scanning/start"],
-  ["get", "/api/scanning/devices"],
-  ["get", "/api/scanning/networks"],
-  ["post", "/api/scanning/add-network"],
-  ["delete", "/api/scanning/networks/x"],
 ];
 
 describe("requests from another website are refused", () => {
@@ -78,8 +73,8 @@ describe("API", () => {
   });
 
   test("devices: rename, resolve a finding, delete", async () => {
-    const { id } = await prisma.device.create({
-      data: { ip: "192.0.2.10", vulnerabilityDetection: { findings: [{ id: "F1", severity: "HIGH" }] } },
+    const { id } = Device.saveScan({
+      ip: "192.0.2.10", vulnerabilityDetection: { findings: [{ id: "F1", severity: "HIGH" }] },
     });
     await call("patch", `/api/devices/${id}`).send({ label: " Camera " }).expect(200);
     await call("patch", `/api/devices/${id}`).send({ label: " " }).expect(400);
@@ -94,6 +89,25 @@ describe("API", () => {
 
     await call("delete", `/api/devices/${id}`).expect(200);
     expect((await call("get", "/api/devices")).body).toEqual([]);
+  });
+
+  test("a missing device cannot be renamed or deleted", async () => {
+    const url = "/api/devices/missing";
+    await call("patch", url).send({ label: "Camera" }).expect(500, { error: "Failed to update device." });
+    await call("delete", url).expect(500, { error: "Failed to delete device." });
+    await call("patch", url + "/findings/F1").send({ status: "Open" }).expect(404, { error: "Device not found" });
+  });
+
+  test("a partial scan keeps omitted fields and drops unknown ones", () => {
+    const ip = "192.0.2.11";
+    const first = Device.saveScan({ ip, label: "Camera", networkInfo: { port: 80 } });
+    const updated = Device.saveScan({ ip, status: "Offline", extra: "ignored" });
+    expect(updated).toMatchObject({
+      id: first.id, label: "Camera", labelEdited: false, networkInfo: { port: 80 },
+      status: "Offline", createdAt: first.createdAt,
+    });
+    expect(updated).not.toHaveProperty("extra");
+    expect(updated.updatedAt > first.updatedAt).toBe(true);
   });
 
   test("rescans keep edits by finding ID until a different MAC takes the IP", async () => {
@@ -128,7 +142,7 @@ describe("API", () => {
     const ignore = finding => call("patch", `/api/devices/${id}/findings/${finding}`)
       .send({ status: "Ignored" }).expect(200);
     await Promise.all([ignore("A"), ignore("B"), Device.saveScan(scan)]);
-    const saved = await prisma.device.findUnique({ where: { id } });
+    const saved = Device.getById(id);
     expect(saved.vulnerabilityDetection.findings.map(f => f.status)).toEqual(["Ignored", "Ignored"]);
 
     // Start all three transactions together, without HTTP request scheduling.
@@ -137,13 +151,20 @@ describe("API", () => {
       Device.setFindingStatus(id, "B", "Open"),
       Device.saveScan(scan),
     ]);
-    const reopened = await prisma.device.findUnique({ where: { id } });
+    const reopened = Device.getById(id);
     expect(reopened.vulnerabilityDetection.findings.map(f => f.status)).toEqual(["Open", "Open"]);
   });
 
-  test("the simulated gateway uses the documentation range", async () => {
-    const { body } = await call("post", "/api/scanning/add-network").expect(201);
-    expect(body.network.gatewayIp).toBe("192.0.2.1");
+  test("removed device and network endpoints return 404", async () => {
+    for (const [method, url] of [
+      ["get", "/api/networks"],
+      ["get", "/api/scanning/devices"],
+      ["get", "/api/scanning/networks"],
+      ["post", "/api/scanning/add-network"],
+      ["delete", "/api/scanning/networks/x"],
+    ]) {
+      await call(method, url).expect(404);
+    }
   });
 
   test("reports are saved and numbered", async () => {

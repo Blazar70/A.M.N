@@ -14,7 +14,6 @@
 
 import express from "express";
 import Device from "../models/Device.js";
-import prisma from "../lib/prisma.js";
 
 const router = express.Router();
 
@@ -25,7 +24,7 @@ const router = express.Router();
  */
 router.get("/api/devices", async (req, res) => {
   try {
-    const devices = await Device.find().sort({ updatedAt: -1, createdAt: -1 });
+    const devices = Device.list();
     res.json(devices);
   } catch (error) {
     console.error("Error fetching devices:", error);
@@ -43,10 +42,7 @@ router.patch("/api/devices/:id", async (req, res) => {
     return res.status(400).json({ error: "A non-empty label is required." });
   }
   try {
-    const device = await prisma.$transaction(tx => tx.device.update({
-      where: { id: req.params.id },
-      data:  { label: label.trim(), labelEdited: true },
-    }));
+    const device = Device.rename(req.params.id, label.trim());
     res.json(device);
   } catch (err) {
     console.error("Device update error:", err);
@@ -67,7 +63,7 @@ router.patch("/api/devices/:id/findings/:findingId", async (req, res) => {
     return res.status(400).json({ error: "Invalid status value" });
   }
   try {
-    const error = await Device.setFindingStatus(req.params.id, req.params.findingId, status);
+    const error = Device.setFindingStatus(req.params.id, req.params.findingId, status);
     if (error) return res.status(404).json({ error });
     res.json({ ok: true, status });
   } catch (err) {
@@ -82,7 +78,7 @@ router.patch("/api/devices/:id/findings/:findingId", async (req, res) => {
  */
 router.delete("/api/devices/:id", async (req, res) => {
   try {
-    await prisma.device.delete({ where: { id: req.params.id } });
+    Device.remove(req.params.id);
     res.json({ ok: true });
   } catch (err) {
     console.error("Device delete error:", err);
