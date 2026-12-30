@@ -1,0 +1,43 @@
+# Dependencies (restored by npm install)
+node_modules/
+
+# Local settings and secrets
+.env
+.env.*
+!.env.example
+
+# Local database and generated session key
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Test output
+test-results/
+playwright-report/
+coverage/
+
+# Private working files
+.claude/
+CLAUDE.md
+AGENTS.md
+HANDOFF.md
+*.ipynb
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
+
+# Private working notes from the starter kit
+HANDOFF-history.md
+BASELINE.md
+QUEUE.md
+map/
+docs/*
+!docs/screenshots/
+scripts/codex-watch.mjs
+*.local
+starter-kit/

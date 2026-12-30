@@ -1,0 +1,308 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>A.M.N — Alerts</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+
+<body class="app page-alerts" data-theme="dark">
+  <main class="shell">
+    <!-- Page header: title and back link -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a class="backlink" href="/dashboard">Dashboard</a>
+        <div class="titleblock">
+          <h1 class="pagetitle">Alerts</h1>
+          <p class="pagesub">Review the alerts recorded during your scans.</p>
+        </div>
+      </div>
+    </header>
+
+    <!-- Two-column layout: alert list (left) + overview sidebar (right) -->
+    <section class="grid">
+      <div class="leftcol">
+        <!-- Search input and dropdown filters -->
+        <div class="filters card">
+          <div class="search">
+            <span class="icon">⌕</span>
+            <input id="alertSearch" type="text" placeholder="Search alerts..." />
+          </div>
+
+          <div class="filterrow">
+            <select id="sevFilter" class="select">
+              <option>All Severity</option>
+              <option>Critical</option>
+              <option>Warning</option>
+              <option>Info</option>
+            </select>
+
+            <select id="typeFilter" class="select">
+              <option>All Types</option>
+              <option>Security</option>
+              <option>Device</option>
+              <option>Network</option>
+              <option>System</option>
+            </select>
+
+            <select id="statusFilter" class="select">
+              <option>All Status</option>
+              <option>New</option>
+              <option>Acknowledged</option>
+              <option>Dismissed</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Alert cards injected by renderList() -->
+        <div class="list" id="alertList">
+          <div class="card" style="padding:20px; color:var(--muted);">
+            Loading alerts...
+          </div>
+        </div>
+      </div>
+
+      <!-- Right sidebar: severity counts and quick actions -->
+      <aside class="rightcol">
+        <div class="card panel">
+          <div class="panel-title">Alerts Overview</div>
+
+          <div class="statrow critical-row">
+            <div class="statlabel">Critical</div>
+            <div class="statvalue" id="statCrit">—</div>
+            <div class="statbar-track"><div class="statbar-fill" id="barCrit" style="background:#ef4444;"></div></div>
+          </div>
+
+          <div class="statrow warn-row">
+            <div class="statlabel">Warnings</div>
+            <div class="statvalue" id="statWarn">—</div>
+            <div class="statbar-track"><div class="statbar-fill" id="barWarn" style="background:var(--amber);"></div></div>
+          </div>
+
+          <div class="statrow info-row">
+            <div class="statlabel">Info</div>
+            <div class="statvalue" id="statInfo">—</div>
+            <div class="statbar-track"><div class="statbar-fill" id="barInfo" style="background:var(--cyan);"></div></div>
+          </div>
+
+          <div class="statrow">
+            <div class="statlabel">Total Alerts</div>
+            <div class="statvalue" id="statTotal">—</div>
+            <div class="statbar-track"><div class="statbar-fill" id="barTotal" style="background:var(--cyan);width:0;"></div></div>
+          </div>
+        </div>
+
+        <div class="card panel">
+          <div class="panel-title">Quick Actions</div>
+          <button class="btn btn-ghost w100" id="viewNewBtn">View New Alerts</button>
+          <button class="btn btn-ghost w100" id="viewCritBtn">View Critical Only</button>
+          <button class="btn btn-ghost w100" id="ackAllBtn" disabled>Acknowledge All</button>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const searchEl = document.getElementById("alertSearch");
+    const sevEl = document.getElementById("sevFilter");
+    const typeEl = document.getElementById("typeFilter");
+    const statusEl = document.getElementById("statusFilter");
+    const alertListEl = document.getElementById("alertList");
+
+    let allAlerts = [];
+    let currentMode = "all"; // "all" | "new" | "critical" — set by quick action buttons
+
+    function sevClass(sev) {
+      const s = (sev || "").toLowerCase();
+      if (s === "critical") return "asev asev-critical";
+      if (s === "warning") return "asev asev-warning";
+      return "asev asev-info";
+    }
+
+    function statusClass(st) {
+      const s = (st || "").toLowerCase();
+      if (s === "acknowledged") return "astatus astatus-ack";
+      if (s === "dismissed") return "astatus astatus-dismissed";
+      return "astatus astatus-new";
+    }
+
+    function timeAgo(d) {
+      if (!d) return "Unknown";
+      const date = new Date(d);
+      if (isNaN(date)) return "Unknown";
+      const now = new Date();
+      const mins = Math.floor((now - date) / 60000);
+      if (mins < 1) return "Just now";
+      if (mins < 60) return `${mins}m ago`;
+      const hrs = Math.floor(mins / 60);
+      if (hrs < 24) return `${hrs}h ago`;
+      const days = Math.floor(hrs / 24);
+      return `${days}d ago`;
+    }
+
+    function buildCard(alert) {
+      const isAcknowledged = alert.status === "Acknowledged";
+      const isDismissed    = alert.status === "Dismissed";
+      const cardStyle = isAcknowledged
+        ? "border-left:3px solid var(--green);opacity:.75;"
+        : isDismissed
+        ? "opacity:.45;"
+        : "";
+      const statusLabel = isAcknowledged
+        ? `✓ ${escapeHtml(alert.status)}`
+        : escapeHtml(alert.status);
+
+      return `
+        <article class="alertcard card" data-id="${escapeHtml(alert.id)}" style="${cardStyle}">
+          <div class="alert-head">
+            <div class="alert-left">
+              <div class="alert-title">
+                <span class="${sevClass(alert.severity)}">${escapeHtml(alert.severity)}</span>
+                <span class="alertname">${escapeHtml(alert.title)}</span>
+              </div>
+              <div class="alertsub">${escapeHtml(alert.message)}</div>
+            </div>
+            <div class="alert-right">
+              <span class="${statusClass(alert.status)}">${statusLabel}</span>
+              <span class="alert-time">${escapeHtml(timeAgo(alert.timestamp))}</span>
+            </div>
+          </div>
+
+          <div class="alert-meta">
+            <div class="meta-item"><span class="meta-k">Type</span><span class="meta-v">${escapeHtml(alert.type)}</span></div>
+            <div class="meta-item"><span class="meta-k">Device</span><span class="meta-v">${escapeHtml(alert.device)}</span></div>
+            <div class="meta-item"><span class="meta-k">IP Address</span><span class="meta-v">${escapeHtml(alert.ip)}</span></div>
+            <div class="meta-item"><span class="meta-k">Time</span><span class="meta-v">${escapeHtml(new Date(alert.timestamp).toLocaleString())}</span></div>
+          </div>
+
+          ${!isAcknowledged && !isDismissed ? `
+          <div class="alert-footer">
+            <button class="btn btn-sm btn-ack" onclick="setStatus(this, 'Acknowledged')">Acknowledge</button>
+            <button class="btn btn-sm btn-dismiss" onclick="setStatus(this, 'Dismissed')">Dismiss</button>
+          </div>` : ""}
+        </article>
+      `;
+    }
+
+    function updateSidebar(alerts) {
+      const crit  = alerts.filter(a => a.severity === "Critical").length;
+      const warn  = alerts.filter(a => a.severity === "Warning").length;
+      const info  = alerts.filter(a => a.severity === "Info").length;
+      const total = alerts.length;
+      const mx    = Math.max(total, 1);
+
+      document.getElementById("statCrit").textContent  = crit;
+      document.getElementById("statWarn").textContent  = warn;
+      document.getElementById("statInfo").textContent  = info;
+      document.getElementById("statTotal").textContent = total;
+
+      document.getElementById("barTotal").style.width = total ? "100%" : "0";
+      document.getElementById("ackAllBtn").disabled = !allAlerts.some(a => a.status === "New");
+      document.getElementById("barCrit").style.width  = (crit / mx * 100).toFixed(1) + "%";
+      document.getElementById("barWarn").style.width  = (warn / mx * 100).toFixed(1) + "%";
+      document.getElementById("barInfo").style.width  = (info / mx * 100).toFixed(1) + "%";
+    }
+
+    function renderList(alerts) {
+      if (!alerts.length) {
+        alertListEl.innerHTML = `<div class="card" style="padding:20px; color:var(--muted);">No alerts found.</div>`;
+        updateSidebar([]);
+        return;
+      }
+      alertListEl.innerHTML = alerts.map(buildCard).join("");
+      updateSidebar(alerts);
+    }
+
+    function getFiltered() {
+      const q = (searchEl.value || "").toLowerCase();
+      const sev = sevEl.value;
+      const type = typeEl.value;
+      const st = statusEl.value;
+
+      let list = [...allAlerts];
+      if (currentMode === "new") list = list.filter(a => a.status === "New");
+      if (currentMode === "critical") list = list.filter(a => a.severity === "Critical");
+
+      return list.filter(a => {
+        const matchQ = !q || a.title.toLowerCase().includes(q) || a.device.toLowerCase().includes(q) || a.ip.includes(q);
+        const matchSev = sev === "All Severity" || a.severity === sev;
+        const matchType = type === "All Types" || a.type === type;
+        const matchSt = st === "All Status" || a.status === st;
+        return matchQ && matchSev && matchType && matchSt;
+      });
+    }
+
+    function applyFilters() { renderList(getFiltered()); }
+
+    async function saveStatus(item, status) {
+      const res = await fetch(`/api/alerts/${encodeURIComponent(item.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) throw new Error("Could not save alert");
+      item.status = status;
+    }
+
+    async function setStatus(btn, newStatus) {
+      const item = allAlerts.find(a => a.id === btn.closest(".alertcard").dataset.id);
+      if (!item) return;
+      try {
+        await saveStatus(item, newStatus);
+        applyFilters();
+      } catch {
+        alert("Could not update the alert. Please try again.");
+      }
+    }
+
+    async function loadAlerts() {
+      try {
+        const res = await fetch("/api/alerts");
+        if (!res.ok) throw new Error("Failed");
+        allAlerts = await res.json();
+      } catch (e) {
+        console.error("Failed to load alerts:", e);
+        alertListEl.textContent = "Could not load alerts. Reload the page to try again.";
+        return;
+      }
+      applyFilters();
+    }
+
+    const alertModeButtons = {
+      new:      document.getElementById("viewNewBtn"),
+      critical: document.getElementById("viewCritBtn"),
+    };
+
+    function setAlertMode(mode) {
+      currentMode = (currentMode === mode) ? "all" : mode;
+      Object.entries(alertModeButtons).forEach(([key, btn]) => {
+        btn.style.outline = (currentMode === key) ? "2px solid var(--cyan)" : "";
+        btn.style.color   = (currentMode === key) ? "var(--cyan)" : "";
+      });
+      applyFilters();
+    }
+
+    alertModeButtons.new.addEventListener("click",      () => setAlertMode("new"));
+    alertModeButtons.critical.addEventListener("click", () => setAlertMode("critical"));
+
+    [searchEl, sevEl, typeEl, statusEl].forEach(el => {
+      el.addEventListener("input",  () => { currentMode = "all"; Object.values(alertModeButtons).forEach(b => { b.style.outline=""; b.style.color=""; }); applyFilters(); });
+      el.addEventListener("change", () => { currentMode = "all"; Object.values(alertModeButtons).forEach(b => { b.style.outline=""; b.style.color=""; }); applyFilters(); });
+    });
+    document.getElementById("ackAllBtn").addEventListener("click", async () => {
+      const newOnes = allAlerts.filter(a => a.status === "New");
+      const results = await Promise.allSettled(newOnes.map(a => saveStatus(a, "Acknowledged")));
+      if (results.some(r => r.status === "rejected")) {
+        alert("Some alerts could not be acknowledged. Please try again.");
+      }
+      applyFilters();
+    });
+
+    loadAlerts();
+  </script>
+</body>
+
+</html>

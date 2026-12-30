@@ -1,0 +1,396 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>A.M.N — Reports</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+
+<body class="app page-reports" data-theme="dark">
+  <main class="shell">
+    <!-- Page header: back link, title, and "Generate New Report" action button -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a class="backlink" href="/dashboard">Dashboard</a>
+        <div class="titleblock">
+          <h1 class="pagetitle">Security Reports</h1>
+          <p class="pagesub">Review past reports and generate new security assessments.</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button class="btn btn-primary" id="generateBtn">
+          <span class="btn-plus">+</span>Generate New Report
+        </button>
+      </div>
+    </header>
+
+    <!-- Two-column layout: report list (left) + summary sidebar (right) -->
+    <section class="grid">
+      <div class="leftcol">
+        <!-- Search and filter controls -->
+        <div class="filters card">
+          <div class="search">
+            <span class="icon">⌕</span>
+            <input id="reportSearch" type="text" placeholder="Search reports..." />
+          </div>
+
+          <div class="filterrow">
+            <select id="typeFilter" class="select">
+              <option>All Types</option>
+              <option>Full Scan</option>
+              <option>Inventory Summary</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Report cards are injected here by renderList() -->
+        <div class="list" id="reportList">
+          <div class="card" style="padding:20px; color:var(--muted);">
+            Loading reports...
+          </div>
+        </div>
+      </div>
+
+      <!-- Right sidebar: matching reports -->
+      <aside class="rightcol">
+        <div class="card panel">
+          <div class="panel-title">Reports Summary</div>
+
+          <div class="statrow">
+            <div class="statlabel">Matching Reports</div>
+            <div class="statvalue" id="statTotal">—</div>
+          </div>
+
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+  <script>
+    const searchEl = document.getElementById("reportSearch");
+    const typeEl = document.getElementById("typeFilter");
+    const reportListEl = document.getElementById("reportList");
+
+    let allReports = [];
+
+    function statusBadge(st) {
+      const s = (st || "").toLowerCase();
+      if (s === "completed") return "rstatus rstatus-done";
+      if (s === "in progress") return "rstatus rstatus-progress";
+      return s === "scheduled" ? "rstatus rstatus-scheduled" : "rstatus";
+    }
+
+    function sevBadge(sev) {
+      const s = (sev || "").toLowerCase();
+      if (s === "critical") return "rsev rsev-critical";
+      if (s === "high") return "rsev rsev-high";
+      if (s === "medium") return "rsev rsev-medium";
+      return "rsev rsev-low";
+    }
+
+    function formatDate(d) {
+      if (!d) return "—";
+      const date = new Date(d);
+      if (isNaN(date)) return "—";
+      return date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+    }
+
+    function buildCard(report) {
+      const findingsHtml = report.findings.map(f =>
+        `<span class="${sevBadge(f.severity)}">${escapeHtml(f.count)} ${escapeHtml(f.severity)}</span>`
+      ).join("");
+
+      const clickable = report.status === "Completed";
+      return `
+        <article class="reportcard card"
+          ${clickable ? `data-report-id="${escapeHtml(report.id)}" role="button" tabindex="0" title="Open report" style="cursor:pointer;transition:box-shadow .2s,transform .15s;"` : ""}
+        >
+          <div class="report-head">
+            <div class="report-left">
+              <div class="report-title">
+                <span class="reportname">${escapeHtml(report.title)}</span>
+                <span class="${statusBadge(report.status)}">${escapeHtml(report.status)}</span>
+              </div>
+              <div class="reportsub">
+                <span class="report-id">${escapeHtml(report.id)}</span>
+                <span class="report-type">${escapeHtml(report.type)}</span>
+              </div>
+            </div>
+            <div class="report-right">
+              ${clickable ? `<span style="font-size:.82rem;color:var(--cyan);opacity:.75;">Open →</span>` : ""}
+            </div>
+          </div>
+
+          <div class="report-meta">
+            <div class="meta-item"><span class="meta-k">Generated</span><span class="meta-v">${escapeHtml(formatDate(report.date))}</span></div>
+            <div class="meta-item"><span class="meta-k">Devices Covered</span><span class="meta-v">${escapeHtml(report.devicesScanned)}</span></div>
+            <div class="meta-item"><span class="meta-k">Duration</span><span class="meta-v">${escapeHtml(report.duration)}</span></div>
+            <div class="meta-item"><span class="meta-k">Total Findings</span><span class="meta-v">${escapeHtml(report.totalFindings)}</span></div>
+          </div>
+
+          <div class="report-findings">
+            <span class="findings-label">Findings Breakdown:</span>
+            <div class="findings-badges">${findingsHtml}</div>
+          </div>
+        </article>
+      `;
+    }
+
+    function renderList(reports) {
+      document.getElementById("statTotal").textContent = reports.length;
+      if (!reports.length) {
+        reportListEl.innerHTML = `<div class="card" style="padding:20px; color:var(--muted);">No reports found.</div>`;
+        return;
+      }
+      reportListEl.innerHTML = reports.map(buildCard).join("");
+    }
+
+    function getFiltered() {
+      const q = (searchEl.value || "").toLowerCase();
+      const type = typeEl.value;
+
+      return allReports.filter(r => {
+        const matchQ = !q || r.title.toLowerCase().includes(q) || r.id.toLowerCase().includes(q) || r.type.toLowerCase().includes(q);
+        const matchType = type === "All Types" || r.type === type;
+        return matchQ && matchType;
+      });
+    }
+
+    function applyFilters() { renderList(getFiltered()); }
+
+    async function viewReport(id) {
+      const report = allReports.find(r => r.id === id);
+      if (!report) return;
+
+      const win = window.open("", "_blank");
+      if (!win) { alert("Please allow pop-ups for this site to view reports."); return; }
+      win.opener = null;
+
+      // Reports store only totals. Keep the latest inventory separate from the saved summary.
+      let devices = [];
+      let inventoryNote = "Latest saved devices and findings. These may have changed since the report was generated.";
+      try {
+        const res = await fetch("/api/devices");
+        if (!res.ok) throw new Error();
+        devices = await res.json();
+        if (!devices.length) inventoryNote = "No devices in the current inventory.";
+      } catch {
+        inventoryNote = "Current inventory unavailable.";
+      }
+
+      const fmt = d => d ? new Date(d).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+
+      const sevColors = { Critical: "#ef4444", High: "#f59e0b", Medium: "#3b82f6", Low: "#6b7280" };
+
+      const findingsBreakdown = report.findings.map(f =>
+        `<tr><td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">${escapeHtml(f.severity)}</td>
+         <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-weight:700;color:${Object.hasOwn(sevColors, f.severity) ? sevColors[f.severity] : "#374151"};">${escapeHtml(f.count)}</td></tr>`
+      ).join("");
+
+      const deviceRows = devices.map(dev => {
+        const fp = dev.deviceFingerprint || {};
+        const sw = dev.softwareHealth || {};
+        const vulns = dev.vulnerabilityDetection?.findings || [];
+        const risk = dev.riskScoring?.level || "unknown";
+        const riskLabel = risk === "danger" ? "Critical" : risk === "warning" ? "High" : risk === "all_clear" ? "Low" : "Unknown";
+        const riskColor = risk === "danger" ? "#ef4444" : risk === "warning" ? "#f59e0b" : risk === "all_clear" ? "#16a34a" : "#6b7280";
+        return `<tr>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-weight:600;">${escapeHtml(dev.label || dev.ip)}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">${escapeHtml(dev.ip)}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">${escapeHtml(fp.deviceType || "Unknown")}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">${escapeHtml(sw.currentFirmware || "Unknown")} <span style="color:${sw.status === "outdated" ? "#f59e0b" : sw.status === "ok" ? "#16a34a" : "#6b7280"};font-size:.8em;">(${escapeHtml(sw.status || "unknown")})</span></td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:${riskColor};font-weight:700;">${riskLabel}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">${escapeHtml(vulns.length)}</td>
+        </tr>`;
+      }).join("");
+
+      const allFindings = devices.flatMap(dev =>
+        (dev.vulnerabilityDetection?.findings || []).map(f => ({
+          device: dev.label || dev.ip,
+          ip: dev.ip,
+          title: f.title || f.id || "Unknown",
+          severity: f.severity || "LOW",
+          detail: f.detail || f.description || "",
+        }))
+      );
+
+      const findingRows = allFindings.map(f => {
+        const sev = (f.severity || "").toUpperCase();
+        const sColor = sev === "CRITICAL" ? "#ef4444" : sev === "HIGH" || sev === "MEDIUM" ? "#f59e0b" : "#6b7280";
+        return `<tr>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-weight:600;color:${sColor};">${escapeHtml(sev)}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">${escapeHtml(f.title)}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;">${escapeHtml(f.device)}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-size:.85em;color:#4b5563;">${escapeHtml(f.detail)}</td>
+        </tr>`;
+      }).join("");
+
+      const html = `<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"/>
+<title>A.M.N — ${escapeHtml(report.title)}</title>
+<style>
+  @media print { @page { margin: 20mm; } }
+  body { font-family: system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+    margin:0;padding:0;color:#111827;background:#fff; }
+  .page { max-width:900px;margin:0 auto;padding:32px 24px; }
+  .header { display:flex;justify-content:space-between;align-items:flex-start;
+    border-bottom:3px solid #0ea5e9;padding-bottom:20px;margin-bottom:28px; }
+  .brand { font-size:1.5rem;font-weight:800;color:#0ea5e9;letter-spacing:-.02em; }
+  .brand span { color:#111827; }
+  .report-id { font-size:.85rem;color:#6b7280;margin-top:4px; }
+  h2 { font-size:1rem;font-weight:700;color:#111827;margin:24px 0 12px;
+    padding-bottom:6px;border-bottom:1px solid #e5e7eb; }
+  .meta-grid { display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:24px; }
+  .meta-item { background:#f9fafb;border-radius:8px;padding:12px 16px; }
+  .meta-label { font-size:.75rem;color:#6b7280;font-weight:600;text-transform:uppercase;letter-spacing:.05em; }
+  .meta-value { font-size:1.1rem;font-weight:700;color:#111827;margin-top:4px; }
+  table { width:100%;border-collapse:collapse;margin-bottom:24px;font-size:.9rem; }
+  thead tr { background:#f3f4f6; }
+  th { padding:10px 12px;text-align:left;font-size:.78rem;font-weight:700;
+    text-transform:uppercase;letter-spacing:.05em;color:#6b7280; }
+  .footer { margin-top:40px;padding-top:16px;border-top:1px solid #e5e7eb;
+    font-size:.78rem;color:#9ca3af;display:flex;justify-content:space-between; }
+  .print-btn { position:fixed;bottom:24px;right:24px;padding:12px 24px;
+    background:#0ea5e9;color:#fff;border:none;border-radius:10px;
+    font-size:1rem;font-weight:700;cursor:pointer;box-shadow:0 4px 16px rgba(14,165,233,.4); }
+  @media print { .print-btn { display:none; } }
+</style>
+</head><body>
+<button class="print-btn" onclick="window.print()">Save as PDF</button>
+<div class="page">
+  <div class="header">
+    <div>
+      <div class="brand">A.M.N <span>Advanced Monitoring for Networks</span></div>
+      <div style="font-size:1.2rem;font-weight:700;margin-top:8px;">${escapeHtml(report.title)}</div>
+      <div class="report-id">${escapeHtml(report.id)} &nbsp;·&nbsp; ${escapeHtml(report.type)}</div>
+    </div>
+    <div style="text-align:right;font-size:.85rem;color:#6b7280;">
+      <div style="font-weight:700;color:#111827;">${escapeHtml(fmt(report.date))}</div>
+      <div style="margin-top:4px;">Generated by A.M.N</div>
+    </div>
+  </div>
+
+  <div class="meta-grid">
+    <div class="meta-item">
+      <div class="meta-label">Devices Covered</div>
+      <div class="meta-value">${escapeHtml(report.devicesScanned)}</div>
+    </div>
+    <div class="meta-item">
+      <div class="meta-label">Total Findings</div>
+      <div class="meta-value">${escapeHtml(report.totalFindings)}</div>
+    </div>
+    <div class="meta-item">
+      <div class="meta-label">Duration</div>
+      <div class="meta-value">${escapeHtml(report.duration || "—")}</div>
+    </div>
+    <div class="meta-item">
+      <div class="meta-label">Report Status</div>
+      <div class="meta-value">${escapeHtml(report.status)}</div>
+    </div>
+  </div>
+
+  ${findingsBreakdown ? `
+  <h2>Findings by Severity</h2>
+  <table>
+    <thead><tr><th>Severity</th><th>Count</th></tr></thead>
+    <tbody>${findingsBreakdown}</tbody>
+  </table>` : ""}
+
+  <h2>Current inventory</h2>
+  <p>${escapeHtml(inventoryNote)}</p>
+  ${deviceRows ? `
+  <table>
+    <thead><tr><th>Device</th><th>IP Address</th><th>Type</th><th>Firmware</th><th>Risk</th><th>Findings</th></tr></thead>
+    <tbody>${deviceRows}</tbody>
+  </table>` : ""}
+
+  ${findingRows ? `
+  <h2>Current findings</h2>
+  <table>
+    <thead><tr><th>Severity</th><th>Vulnerability</th><th>Device</th><th>Details</th></tr></thead>
+    <tbody>${findingRows}</tbody>
+  </table>` : ""}
+
+  <div class="footer">
+    <span>A.M.N Security Platform &nbsp;·&nbsp; Confidential</span>
+    <span>Opened: ${escapeHtml(fmt(new Date()))}</span>
+  </div>
+</div>
+<script>window.onload = () => setTimeout(() => window.print(), 400);<\/script>
+</body></html>`;
+
+      win.document.write(html);
+      win.document.close();
+    }
+
+    async function generateReport() {
+      const button = document.getElementById("generateBtn");
+      button.disabled = true;
+      try {
+        const res = await fetch("/api/reports/generate", { method: "POST" });
+        if (!res.ok) throw new Error("Failed");
+        const report = await res.json();
+        allReports.unshift(normalizeReport(report));
+        searchEl.value = "";
+        typeEl.selectedIndex = 0;
+        applyFilters();
+      } catch (e) {
+        console.error("Failed to generate report:", e);
+        alert("Could not generate a report. Please try again.");
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async function loadReports() {
+      try {
+        const res = await fetch("/api/reports");
+        if (!res.ok) throw new Error("Failed");
+        const data = await res.json();
+        allReports = data.map(normalizeReport);
+      } catch (e) {
+        console.error("Failed to load reports:", e);
+        reportListEl.textContent = "Could not load reports. Reload the page to try again.";
+        return;
+      }
+      applyFilters();
+    }
+
+    // Map the API response shape to the shape buildCard() expects
+    function normalizeReport(r) {
+      return {
+        id:             "RPT-" + String(r.reportNumber).padStart(3, "0"),
+        title:          r.title,
+        type:           r.type,
+        status:         r.status,
+        date:           r.generatedAt,
+        devicesScanned: String(r.devicesScanned),
+        duration:       r.duration || "—",
+        totalFindings:  String(r.totalFindings),
+        findings:       Array.isArray(r.findings) ? r.findings : [],
+      };
+    }
+
+    searchEl.addEventListener("input", applyFilters);
+    typeEl.addEventListener("change", applyFilters);
+    reportListEl.addEventListener("click", event => {
+      const card = event.target.closest("[data-report-id]");
+      if (card) viewReport(card.dataset.reportId);
+    });
+    reportListEl.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        event.target.click();
+      }
+    });
+    document.getElementById("generateBtn").addEventListener("click", generateReport);
+
+    loadReports();
+  </script>
+</body>
+
+</html>

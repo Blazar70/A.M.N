@@ -1,0 +1,141 @@
+# =============================================================================
+# A.M.N — Simulated IoT Lab Environment (Docker Compose)
+# =============================================================================
+#
+# Spins up a collection of containers that impersonate real IoT devices on the
+# local network. The A.M.N scanner targets these containers to test its
+# fingerprinting, protocol detection, and default-credential checking logic.
+#
+# Services fall into two categories:
+#   1. HTTP Web UIs (Node device-sim) — camera, smart plug, smart lock,
+#      and router, each with custom headers and Basic Auth on /protected.
+#   2. Protocol simulators — RTSP, ONVIF, and MQTT containers that respond
+#      on the TCP ports checked by the scanner.
+#
+# To start the lab:  docker compose up --build
+# To stop:           docker compose down
+# =============================================================================
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # camera1-http — Dahua IPC-HFW1230 IP camera web interface
+  # ---------------------------------------------------------------------------
+  # Simulates the HTTP management page of a Dahua surveillance camera.
+  # Exposed on host port 8081. Uses the device-sim HTTP server with
+  # factory-default credentials admin:admin, which the scanner should detect
+  # as a security risk (default password unchanged).
+  camera1-http:
+    build: ./device-sim
+    container_name: camera1-http
+    ports:
+      - "127.0.0.1:8081:80"
+    environment:
+      DEVICE_NAME: "camera1"
+      VENDOR: "Dahua"
+      MODEL: "IPC-HFW1230"
+      FIRMWARE: "2.8.0"
+      DEFAULT_USER: "admin"
+      DEFAULT_PASS: "admin"
+      CURRENT_USER: "admin"
+      CURRENT_PASS: "admin"
+
+  # ---------------------------------------------------------------------------
+  # plug1-http — Tuya Smart Plug web interface
+  # ---------------------------------------------------------------------------
+  # Simulates a Tuya-branded smart plug's web management page.
+  # Exposed on host port 8082. Also keeps default credentials to verify the
+  # scanner flags it.
+  plug1-http:
+    build: ./device-sim
+    container_name: plug1-http
+    ports:
+      - "127.0.0.1:8082:80"
+    environment:
+      DEVICE_NAME: "plug1"
+      VENDOR: "Tuya"
+      MODEL: "Smart Plug (Simulated)"
+      FIRMWARE: "1.2.3"
+      DEFAULT_USER: "admin"
+      DEFAULT_PASS: "admin"
+      CURRENT_USER: "admin"
+      CURRENT_PASS: "admin"
+
+  # ---------------------------------------------------------------------------
+  # smartlock1-http — TTLock Smart Lock G2 web management interface
+  # ---------------------------------------------------------------------------
+  # Simulates the HTTP management panel of a TTLock-based smart lock.
+  # Exposed on host port 8085.
+  # Keeps default credentials to verify the scanner detects them as a risk.
+  smartlock1-http:
+    build: ./device-sim
+    container_name: smartlock1-http
+    ports:
+      - "127.0.0.1:8085:80"
+    environment:
+      DEVICE_NAME: "smartlock1"
+      VENDOR: "TTLock"
+      MODEL: "Smart Lock G2 (Simulated)"
+      FIRMWARE: "3.2.1"
+      DEFAULT_USER: "admin"
+      DEFAULT_PASS: "admin"
+      CURRENT_USER: "admin"
+      CURRENT_PASS: "admin"
+
+  # ---------------------------------------------------------------------------
+  # Protocol Simulators
+  # ---------------------------------------------------------------------------
+  # Reuse the lab's Node image so startup needs no package downloads.
+  # The scanner checks TCP reachability, not protocol authentication.
+  # RTSP simulator on host port 8554.
+  camera1-rtsp:
+    image: node:20-alpine
+    container_name: camera1-rtsp
+    command:
+      - node
+      - -e
+      - require("node:net").createServer(s => s.end("RTSP/1.0 200 OK\r\n\r\n")).listen(554)
+    ports:
+      - "127.0.0.1:8554:554"
+
+  # ONVIF simulator on host port 8901.
+  camera1-onvif:
+    image: node:20-alpine
+    container_name: camera1-onvif
+    command:
+      - node
+      - -e
+      - require("node:http").createServer((req, res) => res.end("ONVIF Device Service")).listen(8000)
+    ports:
+      - "127.0.0.1:8901:8000"
+
+  # plug1-mqtt — Eclipse Mosquitto MQTT broker
+  # Runs a real MQTT broker (Mosquitto v2) on the standard MQTT port 1883.
+  # Anonymous access is for the loopback-only lab.
+  plug1-mqtt:
+    image: eclipse-mosquitto:2
+    container_name: plug1-mqtt
+    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    ports:
+      - "127.0.0.1:1883:1883"
+
+  # ---------------------------------------------------------------------------
+  # router-gateway — TP-Link Archer AX50 router web interface
+  # ---------------------------------------------------------------------------
+  # Simulates a home router / gateway's admin panel. Exposed on host port 8080.
+  # The scanner tests this to verify it can identify network infrastructure
+  # devices and check their default credentials.
+  router-gateway:
+    build: ./device-sim
+    container_name: router-gateway
+    ports:
+      - "127.0.0.1:8080:80"
+    environment:
+      DEVICE_NAME: "Home-Gateway-01"
+      VENDOR: "TP-Link"
+      MODEL: "Archer AX50"
+      FIRMWARE: "1.0.1 Build 2023"
+      DEFAULT_USER: "admin"
+      DEFAULT_PASS: "admin"
+      CURRENT_USER: "admin"
+      CURRENT_PASS: "admin"

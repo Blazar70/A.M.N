@@ -1,0 +1,50 @@
+{
+  "name": "amn",
+  "version": "1.0.0",
+  "description": "A.M.N (Advanced Monitoring for Networks): a local web app that finds the devices on your network and explains their security risks in plain language.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "postinstall": "prisma generate",
+    "prestart": "node scripts/setup-db.mjs",
+    "start": "node server.js",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+    "test:unit": "node --experimental-vm-modules node_modules/jest/bin/jest.js tests/unit",
+    "test:integration": "node --experimental-vm-modules node_modules/jest/bin/jest.js tests/integration",
+    "test:system": "playwright test",
+    "lint": "node scripts/check-syntax.mjs",
+    "verify": "npx prisma validate && npm run lint && npm test && npx prisma generate"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "moduleNameMapper": {
+      "^(\\.{1,2}/.*)\\.js$": "$1"
+    },
+    "globalSetup": "./tests/helpers/global-setup.js",
+    "globalTeardown": "./tests/helpers/global-teardown.js",
+    "testMatch": [
+      "**/tests/{unit,integration}/**/*.test.js"
+    ]
+  },
+  "dependencies": {
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "ping": "^1.0.0",
+    "prisma": "^7.10.1"
+  },
+  "devDependencies": {
+    "@jest/globals": "^30.3.0",
+    "@playwright/test": "^1.59.1",
+    "jest": "^30.3.0",
+    "supertest": "^7.2.2"
+  },
+  "overrides": {
+    "mysql2": "^3.24.7",
+    "effect": "^3.22.1"
+  }
+}

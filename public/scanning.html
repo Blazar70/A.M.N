@@ -1,0 +1,1191 @@
+﻿<!doctype html>
+<!--
+  scanning.html — Network Scanner Page
+  The main IoT security scanning interface. Allows users to run a full
+  network scan in either Simulated Lab mode (Docker containers) or Real
+  Network mode (actual LAN).
+
+  UI features:
+  - Animated radar with sweep and dot visualization
+  - Scan log with color-coded results
+  - Device cards showing fingerprint, firmware health, open ports, findings
+  - Sidebar with scan summary stats and risk distribution bars
+
+  Script: Inline <script> at bottom of body.
+  Styles: Inline <style> in head + global styles.css.
+  Shared: app.js for theme and user info.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>A.M.N — Scanner</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    /* ── Page-specific styles for the scanner layout, radar, cards, and log ── */
+    /* ── Layout ── */
+    .scan-layout {
+      display: grid;
+      grid-template-columns: 1fr 290px;
+      gap: 20px;
+      align-items: start;
+    }
+    .scan-main { display: flex; flex-direction: column; gap: 16px; }
+
+    /* ── Control Panel ── */
+    .scan-panel {
+      padding: 24px;
+      display: flex;
+      align-items: center;
+      gap: 32px;
+    }
+
+    /* ── Radar ── */
+    .radar-wrap { flex-shrink:0; }
+    .radar {
+      position:relative; width:200px; height:200px; border-radius:50%;
+      background: radial-gradient(circle at center,
+        rgba(24,215,255,.09) 0%, rgba(24,215,255,.03) 55%, rgba(4,12,26,.95) 100%);
+      box-shadow: 0 0 0 1px rgba(24,215,255,.22), 0 0 28px rgba(24,215,255,.07) inset;
+    }
+
+    /* Range rings */
+    .r-ring {
+      position:absolute; border-radius:50%;
+      border:1px solid rgba(24,215,255,.13);
+      top:50%; left:50%; transform:translate(-50%,-50%);
+    }
+    .r-ring-1 { width:25%;  height:25%;  border-color:rgba(24,215,255,.22); }
+    .r-ring-2 { width:50%;  height:50%; }
+    .r-ring-3 { width:75%;  height:75%; }
+    .r-ring-4 { width:99%;  height:99%; border-color:rgba(24,215,255,.22); }
+
+    /* Grid lines (cross + diagonals) */
+    .r-grid { position:absolute; inset:0; border-radius:50%; overflow:hidden; }
+    .r-grid::before, .r-grid::after,
+    .r-diag::before, .r-diag::after {
+      content:""; position:absolute; background:rgba(24,215,255,.07);
+    }
+    .r-grid::before { left:0; right:0; top:50%; height:1px; transform:translateY(-50%); }
+    .r-grid::after  { top:0; bottom:0; left:50%; width:1px; transform:translateX(-50%); }
+    .r-diag { position:absolute; inset:0; border-radius:50%; overflow:hidden; }
+    .r-diag::before {
+      top:50%; left:0; right:0; height:1px;
+      transform-origin:center; transform:rotate(45deg);
+    }
+    .r-diag::after {
+      top:50%; left:0; right:0; height:1px;
+      transform-origin:center; transform:rotate(-45deg);
+    }
+
+    /* Idle slow sweep — always visible even when not scanning */
+    .r-idle {
+      position:absolute; inset:0; border-radius:50%;
+      background: conic-gradient(
+        from 0deg,
+        transparent 0deg,
+        rgba(24,215,255,.04) 40deg,
+        rgba(24,215,255,.10) 80deg,
+        rgba(24,215,255,.06) 88deg,
+        transparent 92deg,
+        transparent 360deg
+      );
+      animation: radar-spin 6s linear infinite;
+    }
+
+    /* Active sweep — brighter, faster, shown only when scanning */
+    .r-sweep {
+      position:absolute; inset:0; border-radius:50%;
+      background: conic-gradient(
+        from 0deg,
+        transparent 0deg,
+        rgba(24,215,255,.03) 15deg,
+        rgba(24,215,255,.12) 45deg,
+        rgba(24,215,255,.28) 70deg,
+        rgba(24,215,255,.55) 83deg,
+        rgba(24,215,255,.80) 88deg,
+        rgba(24,215,255,.90) 90deg,
+        rgba(24,215,255,.20) 93deg,
+        transparent 97deg,
+        transparent 360deg
+      );
+      opacity:0; transition:opacity .35s;
+    }
+    .radar.scanning .r-sweep {
+      animation: radar-spin 2s linear infinite;
+      opacity:1;
+    }
+
+    @keyframes radar-spin {
+      from { transform:rotate(0deg); }
+      to   { transform:rotate(360deg); }
+    }
+
+    /* Center beacon */
+    .r-center {
+      position:absolute; top:50%; left:50%;
+      transform:translate(-50%,-50%);
+      width:7px; height:7px; border-radius:50%;
+      background:#18d7ff;
+      box-shadow: 0 0 0 2px rgba(24,215,255,.25), 0 0 12px #18d7ff;
+      animation: beacon 2.2s ease-in-out infinite;
+    }
+    @keyframes beacon {
+      0%,100% { box-shadow:0 0 0 2px rgba(24,215,255,.25), 0 0 10px #18d7ff; }
+      50%      { box-shadow:0 0 0 6px rgba(24,215,255,.12), 0 0 22px #18d7ff; }
+    }
+
+    /* Device dots placed by addDot() */
+    .radar-dot {
+      position:absolute; transform:translate(-50%,-50%);
+    }
+    .radar-dot::before {
+      content:""; display:block;
+      width:7px; height:7px; border-radius:50%;
+      background:#18d7ff;
+      box-shadow:0 0 8px #18d7ff, 0 0 2px #fff;
+    }
+    .radar-dot::after {
+      content:""; position:absolute;
+      top:50%; left:50%; transform:translate(-50%,-50%);
+      width:7px; height:7px; border-radius:50%;
+      border:1.5px solid rgba(24,215,255,.7);
+      animation: dot-ping 2s ease-out infinite;
+    }
+    @keyframes dot-ping {
+      0%   { width:7px;  height:7px;  opacity:.8; }
+      100% { width:38px; height:38px; opacity:0;  }
+    }
+
+    /* ── Controls ── */
+    .scan-controls {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .ctrl-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .6px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .mode-row { display: flex; gap: 8px; }
+    .mode-btn {
+      flex: 1;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--stroke);
+      background: var(--field);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .mode-btn.active {
+      border-color: rgba(24,215,255,.45);
+      background: rgba(24,215,255,.10);
+      color: var(--cyan);
+    }
+    .mode-btn:hover:not(.active) {
+      border-color: rgba(255,255,255,.18);
+      color: var(--text);
+    }
+
+    .scan-btn {
+      width: 100%;
+      height: 46px;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #18d7ff, #0fb5e0);
+      color: #001d26;
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      cursor: pointer;
+      transition: all .2s;
+      box-shadow: 0 8px 22px rgba(24,215,255,.14);
+    }
+    .scan-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 12px 30px rgba(24,215,255,.24);
+    }
+    .scan-btn:active:not(:disabled) { transform: translateY(0); }
+    .scan-btn:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+    }
+
+    .scan-status {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--stroke);
+      background: var(--field);
+    }
+    .sdot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--stroke);
+      flex-shrink: 0;
+      transition: background .3s, box-shadow .3s;
+    }
+    .scan-status.running .sdot {
+      background: var(--cyan);
+      box-shadow: 0 0 8px var(--cyan);
+      animation: sdot-blink 1s ease-in-out infinite;
+    }
+    .scan-status.done  .sdot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .scan-status.warning .sdot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .scan-status.error .sdot { background: var(--red);   box-shadow: 0 0 8px var(--red);   }
+    @keyframes sdot-blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: .3; }
+    }
+    .status-inner .slbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+    .status-inner .sval { font-size: 12px; font-weight: 600; color: var(--text); margin-top: 1px; }
+
+    /* ── Scan Log ── */
+    .scan-log {
+      font-family: 'Courier New', monospace;
+      font-size: 11px;
+      background: var(--field);
+      border: 1px solid var(--stroke);
+      border-radius: 10px;
+      padding: 12px 14px;
+      max-height: 108px;
+      overflow-y: auto;
+      line-height: 1.75;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(24,215,255,.2) transparent;
+    }
+    .log-line { color: var(--muted); }
+    .log-line.active { color: var(--cyan); }
+    .log-line.ok  { color: var(--green); }
+    .log-line.warning { color: var(--amber); }
+    .log-line.err { color: var(--red); }
+
+    /* ── Results ── */
+    .results-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .results-title { font-size: 13px; font-weight: 800; color: var(--text); opacity: .9; }
+    .results-sub { font-size: 11px; color: var(--muted); }
+
+    .device-list { display: flex; flex-direction: column; gap: 10px; }
+
+    /* ── Device Cards ── */
+    .dcard {
+      padding: 16px;
+      border-radius: 14px;
+      background: linear-gradient(180deg, var(--cardA), var(--cardB));
+      border: 1px solid var(--stroke);
+      transition: border-color .15s;
+    }
+    .dcard:hover { border-color: rgba(24,215,255,.22); }
+    .dcard.rc-danger  { border-color: rgba(239,68,68,.28); }
+    .dcard.rc-warning { border-color: rgba(245,158,11,.28); }
+    .dcard.rc-ok      { border-color: rgba(35,197,94,.18); }
+
+    .dcard-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .dcard-left { display: flex; align-items: center; gap: 12px; }
+    .dev-icon {
+      width: 38px; height: 38px;
+      border-radius: 11px;
+      background: rgba(24,215,255,.07);
+      border: 1px solid rgba(24,215,255,.16);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 17px;
+      flex-shrink: 0;
+    }
+    .dcard-name { font-size: 14px; font-weight: 800; color: var(--text); }
+    .dcard-sub  { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+    .dcard-badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .dbadge {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: .3px;
+      padding: 4px 9px;
+      border-radius: 999px;
+    }
+    .dbadge-online  { background: rgba(35,197,94,.10);  border: 1px solid rgba(35,197,94,.3);  color: var(--green); }
+    .dbadge-offline { background: rgba(239,68,68,.08);  border: 1px solid rgba(239,68,68,.2);  color: var(--red);   }
+    .dbadge-danger  { background: rgba(239,68,68,.11);  border: 1px solid rgba(239,68,68,.35); color: var(--red);   }
+    .dbadge-warning { background: rgba(245,158,11,.10); border: 1px solid rgba(245,158,11,.35);color: var(--amber); }
+    .dbadge-ok      { background: rgba(35,197,94,.09);  border: 1px solid rgba(35,197,94,.30); color: var(--green); }
+
+    .dcard-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .dcell {
+      background: var(--field);
+      border: 1px solid var(--stroke);
+      border-radius: 9px;
+      padding: 9px 11px;
+    }
+    .dcell-k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; margin-bottom: 4px; }
+    .dcell-v {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      font-family: 'Courier New', monospace;
+      word-break: break-all;
+    }
+    .dcell-v.v-warn   { color: var(--amber); }
+    .dcell-v.v-danger { color: var(--red); }
+    .dcell-v.v-ok     { color: var(--green); }
+
+    .risk-score-cell { position: relative; overflow: visible; z-index: 10; }
+    .risk-wrap { position: relative; display: inline-block; }
+    .risk-hint {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 13px; height: 13px; border-radius: 50%;
+      background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2);
+      font-size: 9px; font-weight: 800; color: var(--muted);
+      cursor: default; margin-left: 4px; vertical-align: middle;
+    }
+    .risk-tip {
+      display: none;
+      position: absolute;
+      bottom: calc(100% + 8px);
+      left: 50%;
+      transform: translateX(-50%);
+      width: 230px;
+      background: #0d1f30;
+      border: 1px solid rgba(24,215,255,.25);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.5);
+      pointer-events: none;
+      z-index: 100;
+    }
+    .risk-tip::after {
+      content: "";
+      position: absolute;
+      top: 100%; left: 50%;
+      transform: translateX(-50%);
+      border: 6px solid transparent;
+      border-top-color: rgba(24,215,255,.25);
+    }
+    .risk-wrap:hover .risk-tip { display: block; }
+    .rt-title {
+      font-size: 10px; font-weight: 800; color: var(--cyan);
+      text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px;
+    }
+    .rtrow {
+      display: flex; align-items: baseline; gap: 6px;
+      font-size: 11px; color: rgba(220,232,255,.75);
+      margin-bottom: 4px;
+    }
+    .rtrow-zero { opacity: .45; }
+    .rtplus {
+      font-size: 11px; font-weight: 800; color: var(--amber);
+      min-width: 22px; flex-shrink: 0;
+    }
+    .rtplus-crit { color: #ef4444; }
+
+    .ports-strip {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .ports-lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; }
+    .port-chip {
+      font-size: 10px;
+      font-weight: 700;
+      font-family: monospace;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(24,215,255,.07);
+      border: 1px solid rgba(24,215,255,.18);
+      color: var(--cyan);
+    }
+
+    .creds-alert {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: rgba(239,68,68,.08);
+      border: 1px solid rgba(239,68,68,.25);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--red);
+      margin-bottom: 8px;
+    }
+
+    .findings-list {
+      border-top: 1px solid var(--stroke);
+      padding-top: 10px;
+      margin-top: 2px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .finding-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+    }
+    .fdot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .fdot.CRITICAL { background: #ef4444; }
+    .fdot.HIGH     { background: #f97316; }
+    .fdot.MEDIUM   { background: var(--amber); }
+    .fdot.LOW      { background: #6b7280; }
+    .finding-title { color: var(--text); opacity: .82; flex: 1; }
+    .fsev {
+      font-size: 9px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: .3px;
+      flex-shrink: 0;
+    }
+    .fsev.CRITICAL { background: rgba(239,68,68,.14); color: #ef4444; }
+    .fsev.HIGH     { background: rgba(249,115,22,.14); color: #f97316; }
+    .fsev.MEDIUM   { background: rgba(245,158,11,.12); color: var(--amber); }
+    .fsev.LOW      { background: rgba(107,114,128,.14); color: #9ca3af; }
+
+    /* ── Empty state ── */
+    .scan-empty {
+      padding: 48px 24px;
+      text-align: center;
+      color: var(--muted);
+    }
+    .scan-empty .ei { font-size: 38px; margin-bottom: 12px; opacity: .55; }
+    .scan-empty .et { font-size: 13px; }
+
+    /* ── Sidebar ── */
+    .scan-sidebar { display: flex; flex-direction: column; gap: 14px; }
+    .sp {
+      background: linear-gradient(180deg, var(--cardA), var(--cardB));
+      border: 1px solid var(--stroke);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .sp-title {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .8px;
+      color: var(--cyan);
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .srow {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--stroke);
+      font-size: 12px;
+    }
+    .srow:last-child { border-bottom: none; }
+    .srow-lbl { color: var(--muted); }
+    .srow-val { font-size: 15px; font-weight: 800; color: var(--text); }
+    .srow-val.vc { color: var(--cyan); }
+    .srow-val.vg { color: var(--green); }
+    .srow-val.vr { color: var(--red); }
+    .srow-val.va { color: var(--amber); }
+
+    .rbar-row { margin-bottom: 11px; }
+    .rbar-row:last-child { margin-bottom: 0; }
+    .rbar-head { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 5px; }
+    .rbar-lbl { color: var(--muted); }
+    .rbar-cnt { font-weight: 700; color: var(--text); }
+    .rbar-track { background: var(--field); border: 1px solid var(--stroke); border-radius: 4px; height: 5px; overflow: hidden; }
+    .rbar-fill { height: 100%; border-radius: 4px; transition: width .55s ease; }
+    .rbar-fill.fr { background: var(--red); }
+    .rbar-fill.fa { background: var(--amber); }
+    .rbar-fill.fg { background: var(--green); }
+
+    @media (max-width: 900px) {
+      .scan-layout { grid-template-columns: 1fr; }
+      .scan-sidebar { order: -1; }
+      .scan-panel { flex-direction: column; }
+      .dcard-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body class="app page-scanning" data-theme="dark">
+  <main class="shell">
+
+    <!-- Page header: back link, title, and "Register Network" button -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a class="backlink" href="/dashboard">Dashboard</a>
+        <div class="titleblock">
+          <h1 class="pagetitle">Network Scanner</h1>
+          <p class="pagesub">Discover devices, identify firmware, and assess your security posture.</p>
+        </div>
+      </div>
+      <div class="topbar-right"></div>
+    </header>
+
+    <!-- Two-column layout: main scan area (left) + summary sidebar (right) -->
+    <div class="scan-layout">
+
+      <!-- ── Left: radar, controls, log, and result cards ── -->
+      <div class="scan-main">
+
+        <!-- Scan control panel: radar animation + mode toggle + launch button + status -->
+        <div class="scan-panel card">
+          <div class="radar-wrap">
+            <div class="radar" id="radar">
+              <div class="r-ring r-ring-1"></div>
+              <div class="r-ring r-ring-2"></div>
+              <div class="r-ring r-ring-3"></div>
+              <div class="r-ring r-ring-4"></div>
+              <div class="r-grid"></div>
+              <div class="r-diag"></div>
+              <div class="r-idle"></div>
+              <div class="r-sweep"></div>
+              <div class="r-center"></div>
+            </div>
+          </div>
+
+          <div class="scan-controls">
+            <div>
+              <div class="ctrl-label">Scan Mode</div>
+              <div class="mode-row">
+                <button class="mode-btn active" data-mode="sim">🧪 Simulated Lab</button>
+                <button class="mode-btn"         data-mode="real">🌐 Real Network</button>
+              </div>
+            </div>
+
+            <button class="scan-btn" id="scanBtn">INITIALIZE SCAN</button>
+
+            <div class="scan-status" id="scanStatus">
+              <div class="sdot"></div>
+              <div class="status-inner">
+                <div class="slbl">Status</div>
+                <div class="sval" id="statusText" role="status">Standby — ready to scan</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Scan status and device results -->
+        <div class="scan-log" id="scanLog">
+          <div class="log-line">&gt; System ready. Select scan mode and press Initialize.</div>
+        </div>
+
+        <!-- Scan results: device cards injected by deviceList.innerHTML = devices.map(buildCard) -->
+        <div>
+          <div class="results-bar">
+            <div class="results-title">Scan Results</div>
+            <div class="results-sub" id="resultsSub"></div>
+          </div>
+          <div class="device-list" id="deviceList">
+            <div class="scan-empty">
+              <div class="ei">📡</div>
+              <div class="et">No scan data yet — run a scan to discover devices.</div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /scan-main -->
+
+      <!-- ── Right sidebar: scan overview stats, risk distribution, quick actions ── -->
+      <aside class="scan-sidebar">
+
+        <div class="sp">
+          <div class="sp-title">📊 Overview</div>
+          <div class="srow"><span class="srow-lbl">Devices Found</span>   <span class="srow-val vc" id="stTotal">—</span></div>
+          <div class="srow"><span class="srow-lbl">Online</span>           <span class="srow-val vg" id="stOnline">—</span></div>
+          <div class="srow"><span class="srow-lbl">Critical</span>          <span class="srow-val vr" id="stHigh">—</span></div>
+          <div class="srow"><span class="srow-lbl">Findings</span>  <span class="srow-val va" id="stVulns">—</span></div>
+          <div class="srow"><span class="srow-lbl">Default Creds</span>    <span class="srow-val vr" id="stCreds">—</span></div>
+        </div>
+
+        <div class="sp">
+          <div class="sp-title">⚠️ Risk Distribution</div>
+          <div id="riskDist">
+            <div style="font-size:12px;color:var(--muted);">Run a scan to see breakdown.</div>
+          </div>
+        </div>
+
+        <div class="sp">
+          <div class="sp-title">⚡ Quick Actions</div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <button class="btn btn-ghost w100" onclick="location.href='/network'">View All Devices &amp; Networks</button>
+            <button class="btn btn-ghost w100" onclick="location.href='/vulnerabilities'">How to Fix Issues</button>
+            <button class="btn btn-ghost w100" onclick="location.href='/alerts'">View Alerts</button>
+          </div>
+        </div>
+
+      </aside>
+
+    </div><!-- /scan-layout -->
+  </main>
+
+  <!-- ── Finding Quick-Guide Modal ───────────────────────────────────────── -->
+  <div id="fgModal" style="display:none;position:fixed;inset:0;z-index:1000;
+    background:rgba(0,0,0,.65);backdrop-filter:blur(4px);overflow-y:auto;padding:24px;">
+    <div style="max-width:580px;margin:48px auto;background:var(--cardA);
+      border:1px solid var(--stroke);border-radius:16px;padding:28px;
+      backdrop-filter:blur(20px);">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;">
+        <div id="fgIcon" style="font-size:2rem;"></div>
+        <button onclick="document.getElementById('fgModal').style.display='none'"
+          style="background:none;border:none;color:var(--muted);font-size:1.4rem;cursor:pointer;">✕</button>
+      </div>
+      <div id="fgTitle" style="font-size:1.1rem;font-weight:700;color:var(--text);margin-bottom:8px;"></div>
+      <div id="fgWhat"  style="font-size:.9rem;color:var(--muted);line-height:1.6;margin-bottom:20px;"></div>
+      <div id="fgDots"  style="display:flex;gap:8px;margin-bottom:18px;"></div>
+      <div id="fgStep"  style="background:var(--cardB);border:1px solid var(--stroke);
+        border-radius:12px;padding:18px;margin-bottom:18px;">
+        <div id="fgStepIcon"  style="font-size:1.8rem;margin-bottom:8px;"></div>
+        <div id="fgStepTitle" style="font-weight:700;color:var(--text);margin-bottom:6px;"></div>
+        <div id="fgStepBody"  style="color:var(--muted);font-size:.9rem;line-height:1.6;"></div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <button id="fgPrev" style="padding:8px 16px;border-radius:8px;border:1px solid var(--stroke);
+          background:transparent;color:var(--text);cursor:pointer;">← Back</button>
+        <span id="fgCounter" style="flex:1;text-align:center;color:var(--muted);font-size:.82rem;"></span>
+        <button id="fgNext" style="padding:8px 20px;border-radius:8px;border:none;
+          background:var(--cyan);color:#071225;font-weight:700;cursor:pointer;">Next →</button>
+        <button id="fgDone" style="display:none;padding:8px 20px;border-radius:8px;border:none;
+          background:var(--green);color:#071225;font-weight:700;cursor:pointer;">✓ Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+  <script>
+    // ── Per-finding step guides ────────────────────────────────────────────
+    const SCAN_GUIDES = {
+      EXPOSED_RTSP: {
+        icon:"📷", name: "Check Camera Stream Access",
+        what: "A port commonly used by video streams responded. Check whether your camera requires a password for streaming.",
+        steps:[
+          {icon:"📱",title:"Open your camera's app",body:"Find the app that came with your camera (e.g., DMSS for Dahua). Open it on your phone."},
+          {icon:"⚙️",title:"Go to Security Settings",body:"Tap the camera name → Settings → Security or Stream Settings."},
+          {icon:"🔒",title:"Turn on stream password protection",body:"Find 'RTSP Authentication' or 'Require Password for Live View' and switch it ON."},
+          {icon:"🔑",title:"Set a strong password",body:"Use at least 8 characters — mix letters, numbers, and symbols. Avoid 'admin' or '1234'."},
+          {icon:"💾",title:"Save and restart",body:"Save changes. The camera may restart. The stream should now ask for a password."},
+        ]
+      },
+      CAMERA_STREAM_RISK: {
+        icon:"🚨", name:"Camera Video May Be Viewable Without a Password",
+        what:"Your camera's live video might be accessible to others on your network or even the internet without any login.",
+        steps:[
+          {icon:"📱",title:"Open your camera's app",body:"Open the app that came with your camera (e.g., DMSS, Reolink)."},
+          {icon:"⚙️",title:"Find Security or Privacy settings",body:"Tap the camera → Settings → Security or Remote Access."},
+          {icon:"🔒",title:"Enable password protection for the stream",body:"Find 'RTSP Authentication' or 'Require Password for Live View' and turn it ON."},
+          {icon:"🛡️",title:"Check your router isn't forwarding the camera port",body:"Make sure ports 554 or 8554 are not forwarded to this camera in your router settings."},
+          {icon:"☁️",title:"Disable any public stream option",body:"If you see 'Public Stream' or 'RTSP to Internet', disable it immediately."},
+        ]
+      },
+      EXPOSED_MQTT: {
+        icon:"📡", name: "Check MQTT Access",
+        what: "Port 1883 responded. If the device runs an MQTT broker, check who can read and send messages.",
+        steps:[
+          {icon:"📱",title:"Open the device's app",body:"Open the app that controls this device (e.g., Tuya Smart or Smart Life)."},
+          {icon:"🏠",title:"Confirm it's on your home Wi-Fi",body:"Check the device is connected to your home network only — not a guest or unknown network."},
+          {icon:"🔒",title:"Enable two-step login in the app",body:"In app settings → Security, turn on two-step verification (2FA) for your account."},
+          {icon:"🔄",title:"Update the device firmware",body:"In device settings, look for 'Firmware Update' and install any available updates."},
+          {icon:"🛡️",title:"Keep MQTT off the internet",body:"In your router, make sure port 1883 is NOT forwarded to this device."},
+        ]
+      },
+      EXPOSED_ONVIF: {
+        icon:"🎥", name: "Check Camera Controls",
+        what: "A possible camera management port responded. If the device uses ONVIF, check its access settings.",
+        steps:[
+          {icon:"🌐",title:"Open the camera's settings in a browser",body:"Type the camera's IP address into a browser on your home network. A login page should appear."},
+          {icon:"🔑",title:"Log in",body:"Enter your admin username and password. Check the label on the device if you've never set one."},
+          {icon:"👤",title:"Set an ONVIF password",body:"Go to Setup → Network → ONVIF. Add a user with a strong password. Turn off anonymous access."},
+          {icon:"🚫",title:"Disable remote access if not needed",body:"Turn off 'Remote Management' or 'WAN Access' if you only use the camera at home."},
+          {icon:"💾",title:"Save changes",body:"Click Save. Log out and back in to confirm everything works."},
+        ]
+      },
+      WEB_ADMIN_EXPOSED: {
+        icon:"🌐", name: "Check Web Management Access",
+        what: "A web port responded. If the device has an admin page, check its password and access settings.",
+        steps:[
+          {icon:"🌐",title:"Open the settings page",body:"Type the device's IP address into a browser. A login screen should appear."},
+          {icon:"🔑",title:"Log in and change the password",body:"Use your administrator account. Go to Settings → User Management and change the password."},
+          {icon:"🔒",title:"Use a strong password",body:"At least 12 characters with a mix of letters, numbers and symbols."},
+          {icon:"🚫",title:"Turn off remote access",body:"Look for 'Remote Management' or 'WAN Access' and turn it off if you don't need it from outside your home."},
+          {icon:"💾",title:"Save and verify",body:"Save changes. Log out, then log back in with the new password to confirm."},
+        ]
+      },
+      LOGIN_INTERFACE_PRESENT: {
+        icon:"🔐", name: "Review Login Settings",
+        what: "A common login path responded. Check the device settings to see whether a default password is still in use.",
+        steps:[
+          {icon:"🌐",title:"Open the device's login page",body:"Type the device's IP address into a browser. You'll see a login screen."},
+          {icon:"🔑",title: "Check the account settings", body: "Sign in with your own credentials and check whether the factory password was changed."},
+          {icon:"🔒",title:"Change the password immediately",body:"Go to Settings → User Management. Set a strong, unique password (12+ characters)."},
+          {icon:"📝",title:"Write it down somewhere safe",body:"Store the new password in a secure place — a locked drawer or a password manager app."},
+          {icon:"✅",title:"Log out and test",body:"Log out and log back in with the new password to confirm it works."},
+        ]
+      },
+      FIRMWARE_NOT_IDENTIFIED: {
+        icon:"❓", name:"Device Software Version Could Not Be Read",
+        what:"A.M.N could not detect which software version this device is running. Without knowing this, it can't check if an update is needed.",
+        steps:[
+          {icon:"🏷️",title:"Find the model name",body:"Check the label on the back or bottom of the device. Write down the model number and manufacturer."},
+          {icon:"🌐",title:"Visit the manufacturer's website",body:"Search for your model on the official website. Look for a Support or Downloads section."},
+          {icon:"⬇️",title:"Check if there's a newer version",body:"Compare the version on the website with the one in your device's settings. Install any update available."},
+          {icon:"📱",title:"Update through the app or device settings",body:"Most updates are done through the device's app — look for 'Firmware Update' in settings."},
+          {icon:"✅",title:"Confirm the update",body:"After updating, check the firmware version in settings to confirm it was applied."},
+        ]
+      },
+      FIRMWARE_IDENTIFIED: {
+        icon:"ℹ️", name:"Device Software Version Was Detected",
+        what:"A.M.N was able to read this device's software version. Check the SW Health indicator above to see if an update is needed.",
+        steps:[
+          {icon:"📊",title:"Check the SW Health indicator",body:"Look at the SW Health field on this card. 'Current' means you're good. 'Outdated' means an update is needed."},
+          {icon:"📱",title:"Open the device's app or settings",body:"Open the app or type the device IP in a browser to access settings."},
+          {icon:"🔄",title:"Check for firmware updates",body:"Look for 'Firmware Update' or 'Software Update' and install any available updates."},
+          {icon:"✅",title:"Run a new scan to confirm",body:"After updating, run a new scan. Compare the detected version with the manufacturer’s recommendation. Without a baseline, the status stays unknown."},
+        ]
+      },
+    };
+
+    const DEFAULT_SCAN_GUIDE = {
+      icon:"⚠️", name:"Security Issue Detected",
+      what:"A potential security issue was found on this device. Follow the steps below.",
+      steps:[
+        {icon:"🔍",title:"Read the issue description",body:"Review what was found in the scan result above."},
+        {icon:"📱",title:"Open the device's app or settings",body:"Access the device through its app or by typing its IP in a browser."},
+        {icon:"🔒",title:"Review security settings",body:"Look for password, remote access, and firmware update options."},
+        {icon:"🔄",title:"Update firmware",body:"Look for 'Firmware Update' and install any available updates."},
+        {icon:"✅",title:"Run a new scan",body:"After making changes, run a new scan to confirm the issue is resolved."},
+      ]
+    };
+
+    // ── Guide modal state ──────────────────────────────────────────────────
+    let fgStep = 0, fgSteps = [];
+
+    function openFindingGuide(vulnId) {
+      const guide = Object.hasOwn(SCAN_GUIDES, vulnId) ? SCAN_GUIDES[vulnId] : DEFAULT_SCAN_GUIDE;
+      fgSteps = guide.steps;
+      fgStep  = 0;
+      document.getElementById("fgIcon").textContent  = guide.icon;
+      document.getElementById("fgTitle").textContent = guide.name;
+      document.getElementById("fgWhat").textContent  = guide.what;
+      renderFgStep();
+      document.getElementById("fgModal").style.display = "block";
+    }
+
+    function renderFgStep() {
+      const s = fgSteps[fgStep], total = fgSteps.length;
+      document.getElementById("fgStepIcon").textContent  = s.icon;
+      document.getElementById("fgStepTitle").textContent = `Step ${fgStep+1}: ${s.title}`;
+      document.getElementById("fgStepBody").textContent  = s.body;
+      document.getElementById("fgCounter").textContent   = `Step ${fgStep+1} of ${total}`;
+      const dots = document.getElementById("fgDots");
+      dots.innerHTML = "";
+      for (let i = 0; i < total; i++) {
+        const d = document.createElement("div");
+        d.style.cssText = `width:8px;height:8px;border-radius:50%;
+          background:${i===fgStep?"var(--cyan)":i<fgStep?"var(--green)":"var(--stroke)"};`;
+        dots.appendChild(d);
+      }
+      document.getElementById("fgPrev").style.display = fgStep === 0 ? "none" : "";
+      document.getElementById("fgNext").style.display = fgStep < total-1 ? "" : "none";
+      document.getElementById("fgDone").style.display = fgStep === total-1 ? "" : "none";
+    }
+
+    document.getElementById("fgPrev").addEventListener("click", () => { if(fgStep>0){fgStep--;renderFgStep();} });
+    document.getElementById("fgNext").addEventListener("click", () => { if(fgStep<fgSteps.length-1){fgStep++;renderFgStep();} });
+    document.getElementById("fgDone").addEventListener("click", () => {
+      document.getElementById("fgModal").style.display = "none";
+    });
+    document.getElementById("fgModal").addEventListener("click", e => { if(e.target.id==="fgModal") document.getElementById("fgModal").style.display="none"; });
+  </script>
+
+  <script>
+    /*
+     * Scanning page inline script
+     *
+     * State:
+     *   scanMode — "sim" (Docker lab) or "real" (live LAN), toggled by mode buttons
+     *   scanning — prevents double-clicks while a scan is in progress
+     *   radarDotEls — keeps references to injected radar dot elements for cleanup
+     *
+     * Core scan flow (scanBtn click handler):
+     *   1. Disable UI, start radar animation, clear previous results
+     *   2. POST /api/scanning/start with { mode }
+     *   3. On success: render device cards via buildCard(), update sidebar via updateStats()
+     *   4. Append a log line per device showing status and risk level
+     *   5. On error: show error state in log and device list
+     *   6. Re-enable UI in finally block
+     *
+     * buildCard(dev) — generates full HTML for one scan result card showing:
+     *   IP, MAC, firmware, software health, device type, risk score,
+     *   open port chips, default-credentials alert, and vulnerability findings list
+     *
+     * updateStats(devices) — updates the sidebar counters and renders the
+     *   risk distribution bar chart (Critical/High/Low bars as percentages)
+     */
+    // ── State ──
+    let scanMode = "sim";
+    let scanning = false;
+
+    // ── Radar DOM refs ────────────────────────────────────────────────────────
+    const radarEl    = document.getElementById("radar");
+    let   radarDotEls = [];
+
+    function clearDots() { radarDotEls.forEach(d => d.remove()); radarDotEls = []; }
+    function addDot(xPct, yPct) {
+      const d = document.createElement("div");
+      d.className = "radar-dot";
+      d.style.left = xPct + "%";
+      d.style.top  = yPct + "%";
+      radarEl.appendChild(d);
+      radarDotEls.push(d);
+    }
+
+    // ── Elements ──
+    const scanBtn    = document.getElementById("scanBtn");
+    const scanStatus = document.getElementById("scanStatus");
+    const statusText = document.getElementById("statusText");
+    const scanLog    = document.getElementById("scanLog");
+    const deviceList = document.getElementById("deviceList");
+    const resultsSub = document.getElementById("resultsSub");
+
+    deviceList.addEventListener("click", event => {
+      const row = event.target.closest("[data-finding-id]");
+      if (row) openFindingGuide(row.dataset.findingId);
+    });
+    deviceList.addEventListener("keydown", event => {
+      if (event.target.matches("[data-finding-id]") && ["Enter", " "].includes(event.key)) {
+        event.preventDefault();
+        event.target.click();
+      }
+    });
+
+    // ── Mode buttons ──
+    document.querySelectorAll(".mode-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (scanning) return;
+        document.querySelectorAll(".mode-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        scanMode = btn.dataset.mode;
+        appendLog(`Mode → ${scanMode === "sim" ? "Simulated Lab" : "Real Network"}`, "active");
+      });
+    });
+
+    // ── Logging ──
+    function appendLog(msg, cls = "") {
+      const el = document.createElement("div");
+      el.className = "log-line " + cls;
+      el.textContent = "> " + msg;
+      scanLog.appendChild(el);
+      scanLog.scrollTop = scanLog.scrollHeight;
+    }
+
+    function setStatus(text, state = "") {
+      statusText.textContent = text;
+      scanStatus.className   = "scan-status " + state;
+    }
+
+    // ── Radar dots ──
+    const DOT_POSITIONS = [
+      [50, 50], [28, 34], [70, 30], [60, 72], [22, 66], [78, 58]
+    ];
+
+    // ── Helpers ──
+
+    function deviceIcon(type = "") {
+      const t = (type || "").toLowerCase();
+      if (t.includes("camera"))                       return "📷";
+      if (t.includes("plug") || t.includes("smart"))  return "🔌";
+      if (t.includes("computer") || t.includes("admin") || t.includes("station")) return "🖥️";
+      if (t.includes("router") || t.includes("gateway")) return "🌐";
+      if (t.includes("thermostat"))                   return "🌡️";
+      if (t.includes("lock"))                         return "🔒";
+      return "📟";
+    }
+
+    function riskBadgeClass(level = "") {
+      const l = (level || "").toLowerCase();
+      if (l === "danger")  return "danger";
+      if (l === "warning") return "warning";
+      return "ok";
+    }
+    function riskBadgeLabel(level = "") {
+      const l = (level || "").toLowerCase();
+      if (l === "danger")  return "CRITICAL";
+      if (l === "warning") return "HIGH";
+      if (l === "all_clear" || l === "ok") return "LOW";
+      return "UNKNOWN";
+    }
+    function fwClass(status = "") {
+      if (status === "outdated") return "v-danger";
+      if (status === "unknown")  return "v-warn";
+      if (status === "ok")       return "v-ok";
+      return "";
+    }
+
+    // ── Build a device card ──
+    function buildCard(dev) {
+      const label   = escapeHtml(dev.label || dev.ip || "Unknown");
+      const ip      = escapeHtml(dev.ip   || "—");
+      const mac     = escapeHtml(dev.mac  || "—");
+      const status  = (dev.status || "Unknown");
+      const fp      = dev.deviceFingerprint || {};
+      const sw      = dev.softwareHealth    || {};
+      const risk    = dev.riskScoring       || {};
+      const vuln    = dev.vulnerabilityDetection || {};
+      const auth    = dev.authEvidence      || {};
+      const ports   = dev.assetDiscovery?.openPorts || [];
+
+      const rc         = riskBadgeClass(risk.level);
+      const isOnline   = status.toLowerCase() === "online";
+      const vendor     = escapeHtml(fp.vendor || dev.manufacturer || "Unknown");
+      const model      = escapeHtml(fp.model    || "—");
+      const firmware   = escapeHtml(sw.currentFirmware || fp.firmware || "—");
+      const swStatus   = escapeHtml(sw.status   || "—");
+      const riskPts    = escapeHtml(risk.points ?? "—");
+      const deviceType = escapeHtml(fp.deviceType || "—");
+
+      const bd = risk.breakdown || {};
+      const findings = vuln.findings || [];
+      const topSev = ["CRITICAL","HIGH","MEDIUM","LOW"].find(s => findings.some(f => (f.severity||"").toUpperCase() === s));
+      const sevColor = { CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#f59e0b", LOW: "#6b7280" };
+      const riskRows = [
+        bd.deviceImpact > 0
+          ? `<div class="rtrow"><span class="rtplus">+${escapeHtml(bd.deviceImpact)}</span><span>High-risk device type (Camera / Smart Lock)</span></div>`
+          : `<div class="rtrow rtrow-zero"><span class="rtplus">+0</span><span>Standard device type</span></div>`,
+        bd.softwareHealth > 0
+          ? `<div class="rtrow"><span class="rtplus">+${escapeHtml(bd.softwareHealth)}</span><span>Firmware unknown or outdated</span></div>`
+          : `<div class="rtrow rtrow-zero"><span class="rtplus">+0</span><span>No firmware risk points</span></div>`,
+        bd.passwordStrength > 0
+          ? `<div class="rtrow"><span class="rtplus rtplus-crit">+${escapeHtml(bd.passwordStrength)}</span><span>Default credentials accepted</span></div>`
+          : `<div class="rtrow rtrow-zero"><span class="rtplus">+0</span><span>${auth.defaultCredsAccepted === false ? "Default credentials rejected" : "Default credentials not tested"}</span></div>`,
+        topSev
+          ? `<div class="rtrow" style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08)"><span style="color:${sevColor[topSev]};font-weight:800;font-size:10px;">${topSev}</span><span style="margin-left:6px;">highest finding severity</span></div>`
+          : "",
+      ].join("");
+      const riskTooltip = `<div class="risk-tip"><div class="rt-title">Score Breakdown</div>${riskRows}</div>`;
+
+      const portsHtml = ports.length ? `
+        <div class="ports-strip">
+          <span class="ports-lbl">Open Ports:</span>
+          ${ports.map(p => `<span class="port-chip">${escapeHtml(p)}</span>`).join("")}
+        </div>` : "";
+
+      const credsHtml = auth.defaultCredsAccepted ? `
+        <div class="creds-alert">⚠️ Default credentials accepted — admin:admin still active!</div>` : "";
+
+      const findingsHtml = findings.length ? `
+        <div class="findings-list">
+          ${findings.map(f => {
+            const fid  = f.id || "";
+            const sev = ["LOW", "MEDIUM", "HIGH", "CRITICAL"].includes(f.severity) ? f.severity : "UNKNOWN";
+            const label = f.title || fid;
+            return `<div class="finding-row" style="cursor:pointer;border-radius:6px;
+                padding:4px 6px;margin:-2px -6px;transition:background .15s;"
+                onmouseover="this.style.background='rgba(255,255,255,.07)'"
+                onmouseout="this.style.background=''"
+                data-finding-id="${escapeHtml(fid)}" role="button" tabindex="0"
+                title="Tap to see how to fix this">
+              <div class="fdot ${sev}"></div>
+              <span class="finding-title">${escapeHtml(label)}</span>
+              <span>${escapeHtml(f.status || "Open")}</span>
+              <span class="fsev ${sev}">${sev}</span>
+              <span style="font-size:9px;color:var(--cyan);opacity:.8;margin-left:2px;">Fix →</span>
+            </div>`;
+          }).join("")}
+        </div>` : "";
+
+      return `
+        <div class="dcard rc-${rc}">
+          <div class="dcard-head">
+            <div class="dcard-left">
+              <div class="dev-icon">${deviceIcon(fp.deviceType)}</div>
+              <div>
+                <div class="dcard-name">${label}</div>
+                <div class="dcard-sub">${vendor} · ${model}</div>
+              </div>
+            </div>
+            <div class="dcard-badges">
+              <span class="dbadge dbadge-${isOnline ? "online" : "offline"}">${escapeHtml(status.toUpperCase())}</span>
+              <span class="dbadge dbadge-${rc}">${riskBadgeLabel(risk.level)}</span>
+            </div>
+          </div>
+
+          <div class="dcard-grid">
+            <div class="dcell">
+              <div class="dcell-k">IP Address</div>
+              <div class="dcell-v">${ip}</div>
+            </div>
+            <div class="dcell">
+              <div class="dcell-k">MAC</div>
+              <div class="dcell-v">${mac}</div>
+            </div>
+            <div class="dcell">
+              <div class="dcell-k">Firmware</div>
+              <div class="dcell-v ${fwClass(sw.status)}">${firmware}</div>
+            </div>
+            <div class="dcell">
+              <div class="dcell-k">SW Health</div>
+              <div class="dcell-v ${fwClass(sw.status)}">${swStatus}</div>
+            </div>
+            <div class="dcell">
+              <div class="dcell-k">Device Type</div>
+              <div class="dcell-v">${deviceType}</div>
+            </div>
+            <div class="dcell risk-score-cell">
+              <div class="dcell-k">Risk Score</div>
+              <div class="risk-wrap">
+                <div class="dcell-v ${rc === "danger" ? "v-danger" : rc === "warning" ? "v-warn" : "v-ok"}">${riskPts} pts <span class="risk-hint">?</span></div>
+                ${riskTooltip}
+              </div>
+            </div>
+            <div class="dcell">
+              <div class="dcell-k">Findings</div>
+              <div class="dcell-v ${findings.length > 0 ? "v-warn" : "v-ok"}">${escapeHtml(findings.length)}</div>
+            </div>
+            <div class="dcell">
+              <div class="dcell-k">Confidence</div>
+              <div class="dcell-v">${escapeHtml(fp.confidence || "—")}</div>
+            </div>
+          </div>
+
+          ${portsHtml}
+          ${credsHtml}
+          ${findingsHtml}
+        </div>`;
+    }
+
+    // ── Update sidebar stats ──
+    function updateStats(devices) {
+      const total   = devices.length;
+      const online  = devices.filter(d => (d.status||"").toLowerCase() === "online").length;
+      const high    = devices.filter(d => (d.riskScoring?.level||"").toLowerCase() === "danger").length;
+      const vulns   = devices.reduce((s, d) => s + (d.vulnerabilityDetection?.findings?.length || 0), 0);
+      const creds   = devices.filter(d => d.authEvidence?.defaultCredsAccepted).length;
+
+      document.getElementById("stTotal").textContent  = total;
+      document.getElementById("stOnline").textContent = online;
+      document.getElementById("stHigh").textContent   = high;
+      document.getElementById("stVulns").textContent  = vulns;
+      document.getElementById("stCreds").textContent  = devices.some(d => typeof d.authEvidence?.defaultCredsAccepted === "boolean") ? creds : "Not tested";
+
+      const warn = devices.filter(d => (d.riskScoring?.level||"").toLowerCase() === "warning").length;
+      const safe = devices.filter(d => d.riskScoring?.level === "all_clear").length;
+      const mx   = Math.max(total, 1);
+
+      document.getElementById("riskDist").innerHTML = `
+        <div class="rbar-row">
+          <div class="rbar-head"><span class="rbar-lbl">Critical</span><span class="rbar-cnt">${high}</span></div>
+          <div class="rbar-track"><div class="rbar-fill fr" style="width:${(high/mx*100).toFixed(0)}%"></div></div>
+        </div>
+        <div class="rbar-row">
+          <div class="rbar-head"><span class="rbar-lbl">High</span><span class="rbar-cnt">${warn}</span></div>
+          <div class="rbar-track"><div class="rbar-fill fa" style="width:${(warn/mx*100).toFixed(0)}%"></div></div>
+        </div>
+        <div class="rbar-row">
+          <div class="rbar-head"><span class="rbar-lbl">Low</span><span class="rbar-cnt">${safe}</span></div>
+          <div class="rbar-track"><div class="rbar-fill fg" style="width:${(safe/mx*100).toFixed(0)}%"></div></div>
+        </div>`;
+    }
+
+    // ── Scan ──
+    scanBtn.addEventListener("click", async () => {
+      if (scanning) return;
+      scanning = true;
+
+      scanBtn.disabled    = true;
+      scanBtn.textContent = "SCANNING...";
+      radarEl.classList.add("scanning");
+      clearDots();
+      deviceList.innerHTML = `<div class="scan-empty"><div class="ei">🔍</div><div class="et">Probing network...</div></div>`;
+      resultsSub.textContent = "";
+      for (const id of ["stTotal", "stOnline", "stHigh", "stVulns", "stCreds", "riskDist"]) {
+        document.getElementById(id).textContent = "—";
+      }
+      setStatus("Initializing probe sequence...", "running");
+      scanLog.innerHTML = "";
+
+      appendLog(`Starting ${scanMode === "sim" ? "simulated lab" : "real network"} scan...`, "active");
+
+      try {
+        const res = await fetch("/api/scanning/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: scanMode })
+        });
+
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Scan failed");
+
+        const devices = data.devices || [];
+
+        devices.slice(0, DOT_POSITIONS.length).forEach((_, i) => addDot(...DOT_POSITIONS[i]));
+
+        if (!devices.length) {
+          deviceList.innerHTML = `<div class="scan-empty"><div class="ei">📭</div><div class="et">No devices found in range.</div></div>`;
+        } else {
+          deviceList.innerHTML = devices.map(buildCard).join("");
+          resultsSub.textContent = `${devices.length} device${devices.length !== 1 ? "s" : ""} discovered`;
+        }
+
+        updateStats(devices);
+
+        devices.forEach(d => {
+          const lvl   = (d.riskScoring?.level || "").toLowerCase();
+          const creds = d.authEvidence?.defaultCredsAccepted ? " ⚠ default creds!" : "";
+          const cls   = lvl === "danger" ? "err" : "ok";
+          appendLog(`${d.label || d.ip} — ${d.status} — ${lvl || "unknown"} risk${creds}`, cls);
+        });
+
+        if (data.warning) {
+          setStatus(data.warning, "warning");
+          appendLog(data.warning, "warning");
+        } else {
+          setStatus(`Scan complete — ${devices.length} device(s) found`, "done");
+          appendLog("Scan complete.", "ok");
+        }
+
+      } catch (err) {
+        console.error(err);
+        setStatus("Scan failed: " + err.message, "error");
+        appendLog("ERROR: " + err.message, "err");
+        deviceList.innerHTML = `<div class="scan-empty"><div class="ei">⚠️</div><div class="et">Scan failed. See console for details.</div></div>`;
+      } finally {
+        scanning            = false;
+        scanBtn.disabled    = false;
+        scanBtn.textContent = "LAUNCH NEW SCAN";
+        radarEl.classList.remove("scanning");
+      }
+    });
+
+  </script>
+
+</body>
+</html>

@@ -1,0 +1,159 @@
+import request from "supertest";
+import { app } from "../../server.js";
+import prisma from "../../lib/prisma.js";
+import Device from "../../models/Device.js";
+
+const SELF = "localhost:3000";
+const call = (method, url, headers = {}) => request(app)[method](url).set({ Host: SELF, ...headers });
+
+afterAll(() => prisma.$disconnect());
+
+const API = [
+  ["get", "/api/devices"],
+  ["patch", "/api/devices/x"],
+  ["patch", "/api/devices/x/findings/y"],
+  ["delete", "/api/devices/x"],
+  ["get", "/api/networks"],
+  ["get", "/api/alerts"],
+  ["patch", "/api/alerts/x"],
+  ["get", "/api/reports"],
+  ["post", "/api/reports/generate"],
+  ["post", "/api/scanning/start"],
+  ["get", "/api/scanning/devices"],
+  ["get", "/api/scanning/networks"],
+  ["post", "/api/scanning/add-network"],
+  ["delete", "/api/scanning/networks/x"],
+];
+
+describe("requests from another website are refused", () => {
+  test.each(API)("%s %s", async (method, url) => {
+    await call(method, url, { Origin: "https://evil.example" }).expect(403);
+    await call(method, url, { "Sec-Fetch-Site": "cross-site" }).expect(403);
+  });
+
+  test.each([
+    ["another local app", { Origin: "http://localhost:8080" }],
+    ["another local app, no Origin", { "Sec-Fetch-Site": "same-site" }],
+    ["a sandboxed frame", { Origin: "null" }],
+    ["a different capitalisation of the path", { Origin: "https://evil.example" }, "/API/Devices"],
+  ])("%s", async (_name, headers, url = "/api/devices") => {
+    await call("get", url, headers).expect(403);
+  });
+});
+
+describe("DNS rebinding", () => {
+  test.each(["evil.example", "evil.example:3000", "localhost.evil.example", "127.0.0.1.evil.example", "192.168.1.5:3000", "localhost@evil.example"])(
+    "Host %s → 403 for pages and API",
+    async (host) => {
+      await call("get", "/dashboard", { Host: host }).expect(403);
+      await call("get", "/api/devices", { Host: host, Origin: `http://${host}` }).expect(403);
+    }
+  );
+});
+
+describe("the app's own pages", () => {
+  test.each(["localhost:3000", "127.0.0.1:3000", "LOCALHOST:3000"])("work from %s", async (host) => {
+    await call("get", "/api/devices", { Host: host, Origin: `http://${host.toLowerCase()}`, "Sec-Fetch-Site": "same-origin" }).expect(200);
+  });
+
+  test.each(["/dashboard", "/network", "/scanning", "/vulnerabilities", "/alerts", "/reports", "/settings"])("%s opens", async (url) => {
+    const res = await call("get", url).expect(200);
+    expect(res.headers["content-security-policy"]).toContain("default-src 'self'");
+  });
+
+  test("/ goes to the dashboard", async () => {
+    await call("get", "/").expect(302).expect("Location", "/dashboard");
+  });
+
+  test.each(["/data/amn.db", "/server.js", "/.env", "/%2e%2e/package.json"])("%s is not served", async (url) => {
+    const res = await call("get", url);
+    expect([403, 404]).toContain(res.status);
+  });
+});
+
+describe("API", () => {
+  test("a scan needs a valid mode", async () => {
+    await call("post", "/api/scanning/start").send({ mode: "everything" }).expect(400);
+    await call("post", "/api/scanning/start").expect(400);
+  });
+
+  test("devices: rename, resolve a finding, delete", async () => {
+    const { id } = await prisma.device.create({
+      data: { ip: "192.0.2.10", vulnerabilityDetection: { findings: [{ id: "F1", severity: "HIGH" }] } },
+    });
+    await call("patch", `/api/devices/${id}`).send({ label: " Camera " }).expect(200);
+    await call("patch", `/api/devices/${id}`).send({ label: " " }).expect(400);
+    await call("patch", `/api/devices/${id}/findings/F1`).send({ status: "Resolved" }).expect(200);
+    await call("patch", `/api/devices/${id}/findings/F1`).send({ status: "Nonsense" }).expect(400);
+    await call("patch", `/api/devices/${id}/findings/F2`).send({ status: "Open" }).expect(404);
+
+    const { body } = await call("get", "/api/devices").expect(200);
+    expect(body).toHaveLength(1);
+    expect(body[0].label).toBe("Camera");
+    expect(body[0].vulnerabilityDetection.findings[0].status).toBe("Resolved");
+
+    await call("delete", `/api/devices/${id}`).expect(200);
+    expect((await call("get", "/api/devices")).body).toEqual([]);
+  });
+
+  test("rescans keep edits by finding ID until a different MAC takes the IP", async () => {
+    const scan = {
+      ip: "192.0.2.20", mac: "02:00:00:00:00:01", label: "Plug",
+      vulnerabilityDetection: { findings: [{ id: "A" }, { id: "B" }] },
+    };
+    const { id } = await Device.saveScan(scan);
+    const url = `/api/devices/${id}`;
+    await call("patch", url).send({ label: "Desk lamp" }).expect(200);
+    await call("patch", `${url}/findings/A`).send({ status: "Ignored" }).expect(200);
+    await call("patch", `${url}/findings/B`).send({ status: "Resolved" }).expect(200);
+
+    scan.vulnerabilityDetection.findings = [{ id: "B" }, { id: "A", severity: "HIGH" }];
+    const saved = await Device.saveScan(scan);
+    expect(saved).toMatchObject({ label: "Desk lamp", labelEdited: true });
+    expect(saved.vulnerabilityDetection.findings).toEqual([
+      { id: "B", status: "Open" }, { id: "A", severity: "HIGH", status: "Ignored" },
+    ]);
+
+    const replacement = await Device.saveScan({ ...scan, mac: "02:00:00:00:00:02" });
+    expect(replacement).toMatchObject({ label: "Plug", labelEdited: false });
+    expect(replacement.vulnerabilityDetection.findings.map(f => f.status)).toEqual(["Open", "Open"]);
+  });
+
+  test("concurrent finding edits and a rescan keep both changes in SQLite", async () => {
+    const scan = {
+      ip: "192.0.2.44", mac: "Unknown",
+      vulnerabilityDetection: { findings: [{ id: "A" }, { id: "B" }] },
+    };
+    const { id } = await Device.saveScan(scan);
+    const ignore = finding => call("patch", `/api/devices/${id}/findings/${finding}`)
+      .send({ status: "Ignored" }).expect(200);
+    await Promise.all([ignore("A"), ignore("B"), Device.saveScan(scan)]);
+    const saved = await prisma.device.findUnique({ where: { id } });
+    expect(saved.vulnerabilityDetection.findings.map(f => f.status)).toEqual(["Ignored", "Ignored"]);
+
+    // Start all three transactions together, without HTTP request scheduling.
+    await Promise.all([
+      Device.setFindingStatus(id, "A", "Open"),
+      Device.setFindingStatus(id, "B", "Open"),
+      Device.saveScan(scan),
+    ]);
+    const reopened = await prisma.device.findUnique({ where: { id } });
+    expect(reopened.vulnerabilityDetection.findings.map(f => f.status)).toEqual(["Open", "Open"]);
+  });
+
+  test("the simulated gateway uses the documentation range", async () => {
+    const { body } = await call("post", "/api/scanning/add-network").expect(201);
+    expect(body.network.gatewayIp).toBe("192.0.2.1");
+  });
+
+  test("reports are saved and numbered", async () => {
+    const a = await call("post", "/api/reports/generate").expect(201);
+    const b = await call("post", "/api/reports/generate").expect(201);
+    expect(b.body.reportNumber).toBe(a.body.reportNumber + 1);
+  });
+
+  test("broken JSON → 400 without internal details", async () => {
+    const res = await call("post", "/api/scanning/start", { "Content-Type": "application/json" }).send("{oops").expect(400);
+    expect(res.body).toEqual({ error: "Bad request" });
+  });
+});

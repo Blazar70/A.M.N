@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>A.M.N — Settings</title>
+    <link rel="stylesheet" href="/styles.css" />
+</head>
+
+<body class="app page-settings" data-theme="dark">
+    <main class="shell">
+
+        <!-- Header: back navigation and page title -->
+        <header class="topbar">
+            <div class="topbar-left">
+                <a class="backlink" href="/dashboard">Dashboard</a>
+                <div class="titleblock">
+                    <h1 class="pagetitle">Settings</h1>
+                    <p class="pagesub">Choose how A.M.N looks.</p>
+                </div>
+            </div>
+        </header>
+
+        <section class="settings-grid">
+            <div class="card panel">
+                <div class="panel-title">General Settings</div>
+
+                <!-- Theme toggle: switches between Dark and Light mode -->
+                <div class="row">
+                    <div class="label">Theme</div>
+                    <div class="control">
+                        <div class="switch-wrap">
+                            <span class="switch-text" id="themeLabel">Dark</span>
+                            <label class="switch">
+                                <input aria-label="Light theme" id="themeToggle" type="checkbox" />
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="/app.js"></script>
+    <script>
+        const toggle = document.getElementById("themeToggle");
+        const themeLabel = document.getElementById("themeLabel");
+
+        toggle.checked = document.body.dataset.theme === "light";
+        themeLabel.textContent = toggle.checked ? "Light" : "Dark";
+        toggle.addEventListener("change", () => {
+            const theme = toggle.checked ? "light" : "dark";
+            document.body.dataset.theme = theme;
+            themeLabel.textContent = toggle.checked ? "Light" : "Dark";
+            localStorage.setItem("amn-theme", theme);
+        });
+    </script>
+</body>
+
+</html>

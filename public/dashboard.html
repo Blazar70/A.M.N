@@ -1,0 +1,229 @@
+<!doctype html>
+<!--
+  dashboard.html — A.M.N Main Dashboard (Security Command Center)
+  The home page. Displays:
+  - A top bar with branding
+  - A status strip showing saved devices and last known status
+  - A module grid linking to all major sections: Network, Devices, Scanning,
+    Vulnerabilities, Alerts, Reports, and Settings
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>A.M.N — Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="app page-dashboard" data-theme="dark">
+    <main class="dash-wrap">
+
+    <!-- Top Bar: brand logo/title on the left -->
+    <!-- Top Bar -->
+    <header class="dash-top">
+      <div class="dash-brand">
+        <!-- Shield logo icon -->
+        <span class="dash-logo" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2l8 4v6c0 5-3.4 9.4-8 10-4.6-.6-8-5-8-10V6l8-4z"
+              stroke="rgba(22,208,255,.95)" stroke-width="1.8"/>
+          </svg>
+        </span>
+        <div class="dash-brand-text">
+          <div class="dash-title">A.M.N</div>
+          <div class="dash-subtitle">Advanced Monitoring for Networks</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Status Strip -->
+    <section class="dash-status">
+      <div class="status-pill">
+        <span class="mini-icon" aria-hidden="true">🖧</span>
+        <span><b id="devCount">—</b> saved devices</span>
+      </div>
+      <div class="status-pill" style="cursor:default;" id="netHealthPill">
+        <span class="mini-icon" aria-hidden="true">📶</span>
+        <span>Last seen online: <b id="netHealth">—</b></span>
+      </div>
+    </section>
+
+    <!-- Center Title: page heading for the Security Command Center -->
+    <!-- Center Title -->
+    <section class="dash-center-title">
+      <h1>Your network at a glance</h1>
+      <p>Everything you need to keep your network safe, all in one place</p>
+    </section>
+
+    <!-- Module Grid: 3 × 2 even grid -->
+    <section class="dash-grid">
+
+      <div class="dash-row three">
+        <article class="module cyan" data-route="/network">
+          <div class="module-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(24,215,255,.9)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+              <circle cx="7" cy="10" r="1.2" fill="rgba(24,215,255,.9)" stroke="none"/>
+              <circle cx="12" cy="10" r="1.2" fill="rgba(24,215,255,.9)" stroke="none"/>
+              <circle cx="17" cy="10" r="1.2" fill="rgba(24,215,255,.9)" stroke="none"/>
+              <path d="M7 10h10"/>
+            </svg>
+          </div>
+          <div class="module-name">Network &amp; Devices</div>
+          <div class="module-desc">Review saved devices grouped by subnet</div>
+          <div class="module-hint">Open →</div>
+        </article>
+
+        <article class="module cyan" data-route="/scanning">
+          <div class="module-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(24,215,255,.9)" stroke-width="1.6" stroke-linecap="round">
+              <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>
+              <path d="M12 3v2M12 19v2M3 12h2M19 12h2"/>
+              <path d="M12 12 L18 6" stroke="rgba(24,215,255,.7)"/>
+            </svg>
+          </div>
+          <div class="module-name">Scanning</div>
+          <div class="module-desc">Run a security scan on your network and devices</div>
+          <div class="module-hint">Open →</div>
+        </article>
+
+        <article class="module yellow" data-route="/vulnerabilities">
+          <div class="module-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(245,158,11,.9)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2l3 6.5L21 9l-4.5 4.5 1 6.5L12 17l-5.5 3 1-6.5L3 9l6-.5z"/>
+            </svg>
+          </div>
+          <div class="module-name">How to Fix</div>
+          <div class="module-desc">Step-by-step guides to resolve each security issue</div>
+          <div class="module-hint">Open →</div>
+        </article>
+      </div>
+
+      <div class="dash-row three">
+        <article class="module red" data-route="/alerts">
+          <span class="alert-badge" id="alertBadge" hidden></span>
+          <div class="module-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(239,68,68,.9)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+          </div>
+          <div class="module-name">Alerts</div>
+          <div class="module-desc">Review warnings from your scans</div>
+          <div class="module-hint">Open →</div>
+        </article>
+
+        <article class="module gray" data-route="/reports">
+          <div class="module-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(234,242,255,.7)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+              <line x1="10" y1="9" x2="8" y2="9"/>
+            </svg>
+          </div>
+          <div class="module-name">View Report</div>
+          <div class="module-desc">Generate and download security reports</div>
+          <div class="module-hint">Open →</div>
+        </article>
+
+        <article class="module gray" data-route="/settings">
+          <div class="module-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(234,242,255,.7)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/>
+            </svg>
+          </div>
+          <div class="module-name">Settings</div>
+          <div class="module-desc">Choose the light or dark theme</div>
+          <div class="module-hint">Open →</div>
+        </article>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    /* Module card click handler: navigates to the route specified in data-route */
+    // Make cards clickable
+    document.querySelectorAll(".module").forEach((card) => {
+      card.addEventListener("click", () => {
+        const route = card.getAttribute("data-route");
+        if (route) window.location.href = route;
+      });
+    });
+
+    async function loadStats() {
+      try {
+        const res = await fetch("/api/devices");
+        if (!res.ok) throw new Error();
+        const devices = await res.json();
+        const online = devices.filter(d => d.status === "Online").length;
+        document.getElementById("devCount").textContent = devices.length;
+        document.getElementById("netHealth").textContent = devices.length
+          ? Math.round(online / devices.length * 100) + "%" : "—";
+      } catch {
+        document.getElementById("devCount").textContent = "Unavailable";
+      }
+    }
+
+    async function loadAlertCount() {
+      try {
+        const res = await fetch("/api/alerts");
+        if (!res.ok) return;
+        const alerts = await res.json();
+        const newCount = alerts.filter(a => a.status === "New").length;
+        const badge = document.getElementById("alertBadge");
+        if (newCount > 0) {
+          badge.textContent = newCount > 99 ? "99+" : newCount;
+          badge.hidden = false;
+        }
+      } catch (e) { /* leave badge hidden on error */ }
+    }
+
+    loadStats();
+    loadAlertCount();
+  </script>
+  <script src="/app.js"></script>
+
+  <!-- Tooltip lives at body level so no parent backdrop-filter bleeds through -->
+  <div id="netTooltip" style="
+    display:none;
+    position:fixed;
+    width:250px;
+    background:#071225;
+    border:2px solid #18d7ff;
+    border-radius:10px;
+    padding:14px 16px;
+    font-size:.82rem;
+    color:#eaf2ff;
+    line-height:1.6;
+    z-index:99999;
+    box-shadow:0 8px 40px rgba(0,0,0,1);
+    pointer-events:none;">
+    <div style="font-weight:700;color:#18d7ff;margin-bottom:8px;">📶 Last known device status</div>
+    Percentage of saved devices that responded when last scanned. Run another scan to refresh their status.
+  </div>
+
+  <script>
+    (function() {
+      const pill    = document.getElementById("netHealthPill");
+      const tooltip = document.getElementById("netTooltip");
+
+      pill.addEventListener("mouseenter", function(e) {
+        const r = pill.getBoundingClientRect();
+        tooltip.style.display = "block";
+        // Position below the pill, centered
+        let left = r.left + r.width / 2 - 125;
+        // keep on screen
+        left = Math.max(8, Math.min(left, window.innerWidth - 258));
+        tooltip.style.left = left + "px";
+        tooltip.style.top  = (r.bottom + 10) + "px";
+      });
+
+      pill.addEventListener("mouseleave", function() {
+        tooltip.style.display = "none";
+      });
+    })();
+  </script>
+</body>
+</html>
