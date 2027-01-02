@@ -79,7 +79,7 @@ describe("computeTrafficLight", () => {
     ["all details unknown", 3, [], {}, "unknown", "gray"],
     ["all details unknown with a HIGH finding", 3, [{ severity: "HIGH" }], {}, "warning", "yellow"],
     ["all details unknown with danger points", 7, [], {}, "danger", "red"],
-    ["only the vendor known", 3, [], { vendor: "Acme" }, "all_clear", "green"],
+    ["only the vendor known", 3, [], { vendor: "Acme" }, "unknown", "gray"],
     ["only the type known", 3, [], { deviceType: "Router" }, "all_clear", "green"],
     ["only the firmware known to be current", 0, [], { softwareHealth: { status: "ok" } }, "all_clear", "green"],
     ["outdated firmware on an unknown type", 3, [], { softwareHealth: { status: "outdated" } }, "warning", "yellow"],
@@ -87,7 +87,6 @@ describe("computeTrafficLight", () => {
   ])("%s", (_name, points, findings, device, level, color) => {
     expect(computeTrafficLight(points, findings, {
       deviceType: "Unknown",
-      vendor: "Unknown",
       softwareHealth: { status: "unknown" },
       ...device,
     })).toEqual({ level, color });

@@ -350,7 +350,8 @@
     function getManufacturer(device) {
       const vendor = device.deviceFingerprint?.vendor;
       if (device.manufacturer?.includes("(Simulated)")) return device.manufacturer;
-      return vendor && norm(vendor) !== "unknown" ? vendor : device.manufacturer || "Unknown";
+      const maker = vendor && norm(vendor) !== "unknown" ? vendor : device.manufacturer || "Unknown";
+      return device.deviceFingerprint?.privateMac && norm(maker) === "unknown" ? "Hidden (private address)" : maker;
     }
 
     // ── Render ───────────────────────────────────────────────────────────────
