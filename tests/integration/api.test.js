@@ -6,6 +6,8 @@ import Device from "../../models/Device.js";
 const SELF = "localhost:3000";
 const call = (method, url, headers = {}) => request(app)[method](url).set({ Host: SELF, ...headers });
 
+const saveOne = record => Device.saveScan([record]).devices[0];
+
 afterAll(() => db.close());
 
 const API = [
@@ -73,7 +75,7 @@ describe("API", () => {
   });
 
   test("devices: rename, resolve a finding, delete", async () => {
-    const { id } = Device.saveScan({
+    const { id } = saveOne({
       ip: "192.0.2.10", vulnerabilityDetection: { findings: [{ id: "F1", severity: "HIGH" }] },
     });
     await call("patch", `/api/devices/${id}`).send({ label: " Camera " }).expect(200);
@@ -100,8 +102,8 @@ describe("API", () => {
 
   test("a partial scan keeps omitted fields and drops unknown ones", () => {
     const ip = "192.0.2.11";
-    const first = Device.saveScan({ ip, label: "Camera", networkInfo: { port: 80 } });
-    const updated = Device.saveScan({ ip, status: "Offline", extra: "ignored" });
+    const first = saveOne({ ip, label: "Camera", networkInfo: { port: 80 } });
+    const updated = saveOne({ ip, status: "Offline", extra: "ignored" });
     expect(updated).toMatchObject({
       id: first.id, label: "Camera", labelEdited: false, networkInfo: { port: 80 },
       status: "Offline", createdAt: first.createdAt,
@@ -110,25 +112,27 @@ describe("API", () => {
     expect(updated.updatedAt > first.updatedAt).toBe(true);
   });
 
-  test("rescans keep edits by finding ID until a different MAC takes the IP", async () => {
+  test("rescans keep edits by finding ID on the original device when a different MAC takes the IP", async () => {
     const scan = {
       ip: "192.0.2.20", mac: "02:00:00:00:00:01", label: "Plug",
       vulnerabilityDetection: { findings: [{ id: "A" }, { id: "B" }] },
     };
-    const { id } = await Device.saveScan(scan);
+    const { id } = saveOne(scan);
     const url = `/api/devices/${id}`;
     await call("patch", url).send({ label: "Desk lamp" }).expect(200);
     await call("patch", `${url}/findings/A`).send({ status: "Ignored" }).expect(200);
     await call("patch", `${url}/findings/B`).send({ status: "Resolved" }).expect(200);
 
     scan.vulnerabilityDetection.findings = [{ id: "B" }, { id: "A", severity: "HIGH" }];
-    const saved = await Device.saveScan(scan);
+    const saved = saveOne(scan);
     expect(saved).toMatchObject({ label: "Desk lamp", labelEdited: true });
     expect(saved.vulnerabilityDetection.findings).toEqual([
       { id: "B", status: "Open" }, { id: "A", severity: "HIGH", status: "Ignored" },
     ]);
 
-    const replacement = await Device.saveScan({ ...scan, mac: "02:00:00:00:00:02" });
+    const replacement = saveOne({ ...scan, mac: "02:00:00:00:00:02" });
+    expect(replacement.id).not.toBe(id);
+    expect(Device.getById(id)).toEqual({ ...saved, status: "Offline" });
     expect(replacement).toMatchObject({ label: "Plug", labelEdited: false });
     expect(replacement.vulnerabilityDetection.findings.map(f => f.status)).toEqual(["Open", "Open"]);
   });
@@ -138,10 +142,10 @@ describe("API", () => {
       ip: "192.0.2.44", mac: "Unknown",
       vulnerabilityDetection: { findings: [{ id: "A" }, { id: "B" }] },
     };
-    const { id } = await Device.saveScan(scan);
+    const { id } = saveOne(scan);
     const ignore = finding => call("patch", `/api/devices/${id}/findings/${finding}`)
       .send({ status: "Ignored" }).expect(200);
-    await Promise.all([ignore("A"), ignore("B"), Device.saveScan(scan)]);
+    await Promise.all([ignore("A"), ignore("B"), saveOne(scan)]);
     const saved = Device.getById(id);
     expect(saved.vulnerabilityDetection.findings.map(f => f.status)).toEqual(["Ignored", "Ignored"]);
 
@@ -149,7 +153,7 @@ describe("API", () => {
     await Promise.all([
       Device.setFindingStatus(id, "A", "Open"),
       Device.setFindingStatus(id, "B", "Open"),
-      Device.saveScan(scan),
+      saveOne(scan),
     ]);
     const reopened = Device.getById(id);
     expect(reopened.vulnerabilityDetection.findings.map(f => f.status)).toEqual(["Open", "Open"]);

@@ -10,6 +10,7 @@ It runs entirely on your own computer. There is no cloud account, no online data
 
 - **Finds devices** with ping and UPnP, then checks the computer's ARP table for devices that ignored ping.
 - **Identifies them** using open ports, web pages and UPnP details. It also looks up makers by hardware (MAC) address and listens for names and models over mDNS.
+- **Shows what changed** since the last scan, including new, missing and returning devices, address changes, and ports that opened or stopped answering.
 - **Flags risks** such as exposed services, readable firmware versions and, in the practice lab only, default passwords.
 - **Scores each device** green, yellow, red or grey (not enough information), and shows steps for fixing each problem.
 - **Saves everything locally**: the latest details of each device, plus past alerts and report summaries, in one database file.
@@ -76,6 +77,8 @@ flowchart LR
 
 ## Limits
 
+- You start each scan by hand. A sleeping device can show as not answering, and a phone that changes its private MAC address can appear as a new device.
+- A.M.N treats two networks that use the same address range as one network.
 - It scans one /24 IPv4 network and examines up to 30 devices per scan. It can miss devices that ignore ping and UPnP and have no ARP entry. A device that left moments before the scan can still appear online.
 - Real scans have been tested on Windows only.
 - A real scan never shows red because it never tries a password.

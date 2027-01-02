@@ -11,10 +11,6 @@ async function create({ title, message, severity = "Info", type = "System",
       timestamp === undefined ? now : new Date(timestamp).toISOString(), now, now));
 }
 
-async function existsWithTitleAndIp(title, ip) {
-  return Boolean(db.prepare("SELECT 1 FROM alerts WHERE title = ? AND ip = ?").get(title, ip));
-}
-
 function list() {
   return db.prepare("SELECT * FROM alerts ORDER BY julianday(timestamp) DESC").all().map(row => readRow(row));
 }
@@ -25,4 +21,4 @@ function setStatus(id, status) {
   return readRow(requireRow(row));
 }
 
-export default { create, existsWithTitleAndIp, list, setStatus };
+export default { create, list, setStatus };

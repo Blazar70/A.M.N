@@ -278,6 +278,7 @@
     }
     .results-title { font-size: 13px; font-weight: 800; color: var(--text); opacity: .9; }
     .results-sub { font-size: 11px; color: var(--muted); }
+    #scanChanges .sp { margin-bottom: 16px; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 
     .device-list { display: flex; flex-direction: column; gap: 10px; }
 
@@ -605,6 +606,7 @@
 
         <!-- Scan results: device cards injected by deviceList.innerHTML = devices.map(buildCard) -->
         <div>
+          <div id="scanChanges" role="status"></div>
           <div class="results-bar">
             <div class="results-title">Scan Results</div>
             <div class="results-sub" id="resultsSub"></div>
@@ -775,6 +777,7 @@
     const scanStatus = document.getElementById("scanStatus");
     const statusText = document.getElementById("statusText");
     const scanLog    = document.getElementById("scanLog");
+    const scanChanges = document.getElementById("scanChanges");
     const deviceList = document.getElementById("deviceList");
     const resultsSub = document.getElementById("resultsSub");
 
@@ -986,6 +989,30 @@
         </div>`;
     }
 
+    function showChanges({ changes, firstScan, partial }) {
+      const order = ["new", "port-open", "missing", "back", "port-closed", "moved"];
+      const lines = [];
+      if (partial) lines.push("More than 30 devices were found. Only known devices were compared.");
+      if (firstScan) lines.push("First scan of this network. Scan again later to see what changed.");
+      else if (!changes.length) lines.push("Nothing changed since the last scan.");
+
+      changes.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
+      for (const { type, label, ip, port, previousIp } of changes) {
+        switch (type) {
+          case "new": lines.push(`New device: ${label === ip ? ip : `${label} (${ip})`}. Do you know it?`); break;
+          case "port-open": lines.push(`${label}: port ${port} is now open`); break;
+          case "missing": lines.push(`${label} did not answer this time. It may be off or asleep.`); break;
+          case "back": lines.push(`${label} is back`); break;
+          case "port-closed": lines.push(`${label}: port ${port} no longer answers`); break;
+          case "moved": lines.push(`${label} has a new address: ${ip} (was ${previousIp})`); break;
+        }
+      }
+      scanChanges.innerHTML = `<div class="sp">
+        <div class="results-title">What changed since the last scan</div>
+        ${lines.map(line => `<div>${escapeHtml(line)}</div>`).join("")}
+      </div>`;
+    }
+
     // ── Update sidebar stats ──
     function updateStats(devices, mode) {
       const total   = devices.length;
@@ -1035,6 +1062,7 @@
       scanBtn.textContent = "SCANNING...";
       radarEl.classList.add("scanning");
       clearDots();
+      scanChanges.replaceChildren();
       deviceList.innerHTML = `<div class="scan-empty"><div class="ei">🔍</div><div class="et">Probing network...</div></div>`;
       resultsSub.textContent = "";
       for (const id of ["stTotal", "stOnline", "stHigh", "stVulns", "stCreds", "riskDist"]) {
@@ -1063,6 +1091,7 @@
         if (!devices.length) {
           deviceList.innerHTML = `<div class="scan-empty"><div class="ei">📭</div><div class="et">No devices found in range.</div></div>`;
         } else {
+          showChanges(data);
           deviceList.innerHTML = devices.map(buildCard).join("");
           resultsSub.textContent = `${devices.length} device${devices.length !== 1 ? "s" : ""} discovered`;
         }
@@ -1087,6 +1116,7 @@
 
       } catch (err) {
         console.error(err);
+        scanChanges.replaceChildren();
         setStatus("Scan failed: " + err.message, "error");
         appendLog("ERROR: " + err.message, "err");
         deviceList.innerHTML = `<div class="scan-empty"><div class="ei">⚠️</div><div class="et">Scan failed. See console for details.</div></div>`;
