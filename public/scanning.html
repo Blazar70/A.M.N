@@ -293,6 +293,7 @@
     .dcard.rc-danger  { border-color: rgba(239,68,68,.28); }
     .dcard.rc-warning { border-color: rgba(245,158,11,.28); }
     .dcard.rc-ok      { border-color: rgba(35,197,94,.18); }
+    .dcard.rc-unknown { border-color: rgba(128,128,128,.4); }
 
     .dcard-head {
       display: flex;
@@ -327,6 +328,7 @@
     .dbadge-danger  { background: rgba(239,68,68,.11);  border: 1px solid rgba(239,68,68,.35); color: var(--red);   }
     .dbadge-warning { background: rgba(245,158,11,.10); border: 1px solid rgba(245,158,11,.35);color: var(--amber); }
     .dbadge-ok      { background: rgba(35,197,94,.09);  border: 1px solid rgba(35,197,94,.30); color: var(--green); }
+    .dbadge-unknown { background: rgba(128,128,128,.12); border: 1px solid rgba(128,128,128,.4); color: var(--muted); }
 
     .dcard-grid {
       display: grid;
@@ -351,6 +353,7 @@
     .dcell-v.v-warn   { color: var(--amber); }
     .dcell-v.v-danger { color: var(--red); }
     .dcell-v.v-ok     { color: var(--green); }
+    .dcell-v.v-unknown { color: var(--muted); }
 
     .risk-score-cell { position: relative; overflow: visible; z-index: 10; }
     .risk-wrap { position: relative; display: inline-block; }
@@ -526,6 +529,8 @@
     .rbar-fill.fr { background: var(--red); }
     .rbar-fill.fa { background: var(--amber); }
     .rbar-fill.fg { background: var(--green); }
+    .rbar-fill.fgray { background: var(--muted); }
+    .risk-note { color: var(--muted); font-size: 11px; margin: 11px 0 0; }
 
     @media (max-width: 900px) {
       .scan-layout { grid-template-columns: 1fr; }
@@ -744,8 +749,8 @@
      *   IP, MAC, firmware, software health, device type, risk score,
      *   open port chips, default-credentials alert, and vulnerability findings list
      *
-     * updateStats(devices) — updates the sidebar counters and renders the
-     *   risk distribution bar chart (Critical/High/Low bars as percentages)
+     * updateStats(devices, mode) — updates the sidebar counters and renders
+     *   the risk distribution and any note for the completed scan
      */
     // ── State ──
     let scanMode = "sim";
@@ -831,14 +836,15 @@
       const l = (level || "").toLowerCase();
       if (l === "danger")  return "danger";
       if (l === "warning") return "warning";
-      return "ok";
+      if (l === "all_clear" || l === "ok") return "ok";
+      return "unknown";
     }
     function riskBadgeLabel(level = "") {
       const l = (level || "").toLowerCase();
       if (l === "danger")  return "CRITICAL";
       if (l === "warning") return "HIGH";
       if (l === "all_clear" || l === "ok") return "LOW";
-      return "UNKNOWN";
+      return "NOT ENOUGH INFORMATION";
     }
     function fwClass(status = "") {
       if (status === "outdated") return "v-danger";
@@ -959,7 +965,7 @@
             <div class="dcell risk-score-cell">
               <div class="dcell-k">Risk Score</div>
               <div class="risk-wrap">
-                <div class="dcell-v ${rc === "danger" ? "v-danger" : rc === "warning" ? "v-warn" : "v-ok"}">${riskPts} pts <span class="risk-hint">?</span></div>
+                <div class="dcell-v v-${rc === "warning" ? "warn" : rc}">${riskPts} pts <span class="risk-hint">?</span></div>
                 ${riskTooltip}
               </div>
             </div>
@@ -980,7 +986,7 @@
     }
 
     // ── Update sidebar stats ──
-    function updateStats(devices) {
+    function updateStats(devices, mode) {
       const total   = devices.length;
       const online  = devices.filter(d => (d.status||"").toLowerCase() === "online").length;
       const high    = devices.filter(d => (d.riskScoring?.level||"").toLowerCase() === "danger").length;
@@ -994,7 +1000,8 @@
       document.getElementById("stCreds").textContent  = devices.some(d => typeof d.authEvidence?.defaultCredsAccepted === "boolean") ? creds : "Not tested";
 
       const warn = devices.filter(d => (d.riskScoring?.level||"").toLowerCase() === "warning").length;
-      const safe = devices.filter(d => d.riskScoring?.level === "all_clear").length;
+      const safe = devices.filter(d => riskBadgeClass(d.riskScoring?.level) === "ok").length;
+      const unknown = devices.filter(d => riskBadgeClass(d.riskScoring?.level) === "unknown").length;
       const mx   = Math.max(total, 1);
 
       document.getElementById("riskDist").innerHTML = `
@@ -1009,13 +1016,19 @@
         <div class="rbar-row">
           <div class="rbar-head"><span class="rbar-lbl">Low</span><span class="rbar-cnt">${safe}</span></div>
           <div class="rbar-track"><div class="rbar-fill fg" style="width:${(safe/mx*100).toFixed(0)}%"></div></div>
-        </div>`;
+        </div>
+        <div class="rbar-row">
+          <div class="rbar-head"><span class="rbar-lbl">Not enough information</span><span class="rbar-cnt">${unknown}</span></div>
+          <div class="rbar-track"><div class="rbar-fill fgray" style="width:${(unknown/mx*100).toFixed(0)}%"></div></div>
+        </div>
+        ${mode === "real" ? '<p class="risk-note">Real scans never try passwords, so they cannot show Critical. No Critical here does not prove a device is safe.</p>' : ""}`;
     }
 
     // ── Scan ──
     scanBtn.addEventListener("click", async () => {
       if (scanning) return;
       scanning = true;
+      const mode = scanMode;
 
       scanBtn.disabled    = true;
       scanBtn.textContent = "SCANNING...";
@@ -1029,13 +1042,13 @@
       setStatus("Initializing probe sequence...", "running");
       scanLog.innerHTML = "";
 
-      appendLog(`Starting ${scanMode === "sim" ? "simulated lab" : "real network"} scan...`, "active");
+      appendLog(`Starting ${mode === "sim" ? "simulated lab" : "real network"} scan...`, "active");
 
       try {
         const res = await fetch("/api/scanning/start", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: scanMode })
+          body: JSON.stringify({ mode })
         });
 
 
@@ -1053,13 +1066,14 @@
           resultsSub.textContent = `${devices.length} device${devices.length !== 1 ? "s" : ""} discovered`;
         }
 
-        updateStats(devices);
+        updateStats(devices, mode);
 
         devices.forEach(d => {
           const lvl   = (d.riskScoring?.level || "").toLowerCase();
           const creds = d.authEvidence?.defaultCredsAccepted ? " ⚠ default creds!" : "";
-          const cls   = lvl === "danger" ? "err" : "ok";
-          appendLog(`${d.label || d.ip} — ${d.status} — ${lvl || "unknown"} risk${creds}`, cls);
+          const unknown = riskBadgeClass(lvl) === "unknown";
+          const cls   = lvl === "danger" ? "err" : lvl === "warning" ? "warning" : unknown ? "" : "ok";
+          appendLog(`${d.label || d.ip} — ${d.status} — ${unknown ? "not enough information" : `${lvl} risk`}${creds}`, cls);
         });
 
         if (data.warning) {

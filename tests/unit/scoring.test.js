@@ -1,4 +1,4 @@
-import { calculateWeightedPoints, mapScoreToColor } from "../../lib/scan/risk.js";
+import { calculateWeightedPoints, computeTrafficLight, mapScoreToColor } from "../../lib/scan/risk.js";
 import { inferTypeAndProfile } from "../../lib/scan/identify.js";
 
 // ── calculateWeightedPoints ──────────────────────────────────────────────────
@@ -72,6 +72,26 @@ test("score 3 → green / all_clear", () => {
 
 test("score 0 → green / all_clear", () => {
   expect(mapScoreToColor(0)).toEqual({ level: "all_clear", color: "green" });
+});
+
+describe("computeTrafficLight", () => {
+  test.each([
+    ["all details unknown", 3, [], {}, "unknown", "gray"],
+    ["all details unknown with a HIGH finding", 3, [{ severity: "HIGH" }], {}, "warning", "yellow"],
+    ["all details unknown with danger points", 7, [], {}, "danger", "red"],
+    ["only the vendor known", 3, [], { vendor: "Acme" }, "all_clear", "green"],
+    ["only the type known", 3, [], { deviceType: "Router" }, "all_clear", "green"],
+    ["only the firmware known to be current", 0, [], { softwareHealth: { status: "ok" } }, "all_clear", "green"],
+    ["outdated firmware on an unknown type", 3, [], { softwareHealth: { status: "outdated" } }, "warning", "yellow"],
+    ["outdated firmware with a CRITICAL finding", 3, [{ severity: "CRITICAL" }], { softwareHealth: { status: "outdated" } }, "danger", "red"],
+  ])("%s", (_name, points, findings, device, level, color) => {
+    expect(computeTrafficLight(points, findings, {
+      deviceType: "Unknown",
+      vendor: "Unknown",
+      softwareHealth: { status: "unknown" },
+      ...device,
+    })).toEqual({ level, color });
+  });
 });
 
 // ── inferTypeAndProfile ──────────────────────────────────────────────────────

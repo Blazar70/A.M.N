@@ -11,7 +11,7 @@ It runs entirely on your own computer. There is no cloud account, no online data
 - **Finds devices** with a ping sweep and UPnP discovery, and reads their hardware addresses from the ARP table.
 - **Identifies them** by combining open ports, web page banners and UPnP details into a likely type, maker, model and firmware version.
 - **Flags risks** such as exposed services, readable firmware versions and, in the practice lab only, default passwords.
-- **Scores each device** green, yellow or red, and shows steps for fixing each problem.
+- **Scores each device** green, yellow, red or grey (not enough information), and shows steps for fixing each problem.
 - **Saves everything locally**: the latest details of each device, plus past alerts and report summaries, in one database file.
 
 | Dashboard | How to fix |
@@ -58,7 +58,7 @@ flowchart LR
   A[Discover<br>ping, UPnP] --> B[Probe<br>ports, web banners]
   B --> C[Identify<br>type, maker, firmware]
   C --> D[Check<br>exposed services, firmware]
-  D --> E[Score<br>green, yellow, red]
+  D --> E["Score<br>green, yellow, red, grey (not enough information)"]
   E --> F[(Local database)]
   F --> G[Dashboard, alerts, reports]
 ```
@@ -78,6 +78,7 @@ flowchart LR
 
 - It scans one /24 IPv4 network and examines up to 30 devices per scan. A device that ignores both ping and UPnP is missed.
 - Real scans have been tested on Windows only.
+- A real scan never shows red because it never tries a password.
 - Identification is a best guess. Many devices reveal little, and those show as "Unknown".
 - Firmware is compared against a small built-in list that covers the lab devices, so most real devices show an unknown firmware status.
 - There is no login, so anyone who uses this computer can open the app. Do not put it behind a public web address.

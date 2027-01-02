@@ -196,7 +196,7 @@
         const sw = dev.softwareHealth || {};
         const vulns = dev.vulnerabilityDetection?.findings || [];
         const risk = dev.riskScoring?.level || "unknown";
-        const riskLabel = risk === "danger" ? "Critical" : risk === "warning" ? "High" : risk === "all_clear" ? "Low" : "Unknown";
+        const riskLabel = risk === "danger" ? "Critical" : risk === "warning" ? "High" : risk === "all_clear" ? "Low" : "Not enough information";
         const riskColor = risk === "danger" ? "#ef4444" : risk === "warning" ? "#f59e0b" : risk === "all_clear" ? "#16a34a" : "#6b7280";
         return `<tr>
           <td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;font-weight:600;">${escapeHtml(dev.label || dev.ip)}</td>

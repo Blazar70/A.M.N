@@ -218,6 +218,7 @@
             <option value="critical">Critical</option>
             <option value="high">High</option>
             <option value="safe">Low</option>
+            <option value="unknown">Not enough information</option>
           </select>
           <select id="statusFilter">
             <option value="">All Status</option>
@@ -327,7 +328,7 @@
     }
     function getRiskLabel(device) {
       const r = getRisk(device);
-      return r === "critical" ? "Critical" : r === "high" ? "High" : r === "safe" ? "Low" : "Unknown";
+      return r === "critical" ? "Critical" : r === "high" ? "High" : r === "safe" ? "Low" : "Not enough information";
     }
     function getFwStatus(device) {
       const status = norm(device?.softwareHealth?.status);
